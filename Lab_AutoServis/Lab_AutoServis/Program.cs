@@ -36,8 +36,8 @@ namespace AutoService
 
                 switch (choice)
                 {
-                    case "1": ShowNotImplemented(); Pause(); break;
-                    case "2": ShowNotImplemented(); Pause(); break;
+                    case "1": PrintRequests(ids, brands, plates, workIds, dates, labor, parts, statuses, count); Pause(); break;
+                    case "2": AddRequest(ids, brands, plates, workIds, dates, labor, parts, statuses, ref count, ref nextId); Pause(); break;
                     case "3": case "4": case "5": case "6": case "7": case "8": case "9": case "10": ShowNotImplemented(); Pause(); break;
                     case "11": ShowNotImplemented(); Pause(); break;
                     case "0": running = false; break;
@@ -88,6 +88,65 @@ namespace AutoService
             Console.Clear();
         }
 
+
+        // Додає замовлення: збирає всі поля з перевіркою, відмовляє при повному сховищі,
+        // номер призначає сама. count і nextId — ref, бо метод їх змінює.
+        static void AddRequest(int[] ids, string[] brands, string[] plates, int[] workIds, DateTime[] dates,
+            double[] labor, double[] parts, string[] statuses,
+            ref int count, ref int nextId)
+        {
+            if (count == Capacity)
+            {
+                Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
+                return;
+            }
+
+            // Спершу збираємо всі значення в локальні змінні...
+            string brand = ReadText("Марка авто", 2, 12);
+            string plate = ReadPlate("Держномер");
+            int workId = ReadInt("Код виду робіт", 1, MaxWorkTypeCode);
+            DateTime date = ReadDate("Дата прийому", new DateTime(2000, 1, 1), DateTime.Today);
+            double laborCost = ReadDouble("Вартість робіт, грн", 0, 1000000);
+            double partsCost = ReadDouble("Вартість запчастин, грн", 0, 1000000);
+            string status = ReadStatus("Статус (прийнято / в роботі / виконано): ");
+
+            // ...і лише потім записуємо в усі масиви під одним індексом count
+            ids[count] = nextId;
+            brands[count] = brand;
+            plates[count] = plate;
+            workIds[count] = workId;
+            dates[count] = date;
+            labor[count] = laborCost;
+            parts[count] = partsCost;
+            statuses[count] = status;
+
+            count++;
+            nextId++;
+
+            Console.WriteLine($"Додано замовлення №{ids[count - 1]}.");
+        }
+
+        // Виводить усі замовлення таблицею з вирівняними стовпцями й кількістю записів
+        static void PrintRequests(int[] ids, string[] brands, string[] plates, int[] workIds, DateTime[] dates,
+            double[] labor, double[] parts, string[] statuses,
+            int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine($"{"№",4} {"Марка",-13}{"Держномер",-11}{"Вид",4}{"Дата",11}{"Роботи",11}{"Запчастини",11} {"Статус",-10}");
+
+            // Обходимо до count, а не до ids.Length
+            for (int i = 0; i < count; i++)
+            {
+                Console.WriteLine($"{ids[i],4} {brands[i],-13}{plates[i],-11}{workIds[i],4}{dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
+            }
+
+            Console.WriteLine($"\nЗаписів: {count}.");
+        }
         // Читає дійсне число з клавіатури в межах [min, max].
         // Питає знову, доки не отримає прийнятне значення.
         static double ReadDouble(string prompt, double min, double max)
