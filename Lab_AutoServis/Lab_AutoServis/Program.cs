@@ -9,20 +9,25 @@ namespace AutoService
         const int Capacity = 100;        // скільки комірок виділено в кожному масиві
         const int MaxWorkTypeCode = 6;   // найбільший код виду робіт (довідник з'явиться в роботі 12)
 
+        static readonly DateTime MinDate = new DateTime(2000, 1, 1);   // найраніша допустима дата прийому
+
+        // Сховище замовлень на паралельних масивах: по одному на кожне поле.
+        // Замовлення номер i — це значення з індексом i в усіх масивах.
+        // Вони лежать у полях класу, щоб не передавати вісім масивів у кожен метод.
+        // Скільки комірок зайнято (count) і наступний номер (nextId) живуть у Main
+        // і передаються через ref туди, де змінюються.
+        static int[] ids = new int[Capacity];              // номер замовлення
+        static string[] brands = new string[Capacity];     // марка авто
+        static string[] plates = new string[Capacity];     // держномер
+        static int[] workIds = new int[Capacity];          // код виду робіт (з довідника)
+        static DateTime[] dates = new DateTime[Capacity];  // дата прийому
+        static double[] labor = new double[Capacity];      // вартість робіт
+        static double[] parts = new double[Capacity];      // вартість запчастин
+        static string[] statuses = new string[Capacity];   // статус
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-
-            // Паралельні масиви: по одному на кожне поле замовлення.
-            // Замовлення номер i — це значення з індексом i в усіх масивах.
-            int[] ids = new int[Capacity];              // номер замовлення
-            string[] brands = new string[Capacity];     // марка авто
-            string[] plates = new string[Capacity];     // держномер
-            int[] workIds = new int[Capacity];          // код виду робіт (з довідника)
-            DateTime[] dates = new DateTime[Capacity];  // дата прийому
-            double[] labor = new double[Capacity];      // вартість робіт
-            double[] parts = new double[Capacity];      // вартість запчастин
-            string[] statuses = new string[Capacity];   // статус
 
             int count = 0;   // скільки комірок зайнято
             int nextId = 1;  // номер, який отримає наступне замовлення
@@ -36,10 +41,11 @@ namespace AutoService
 
                 switch (choice)
                 {
-                    case "1": ShowRequests(ids, brands, plates, workIds, dates, labor, parts, statuses, count); Pause(); break;
-                    case "2": AddRequest(ids, brands, plates, workIds, dates, labor, parts, statuses, ref count, ref nextId); Pause(); break;
-                    case "3": case "4": case "5": case "6": case "7": case "8": case "9": case "10": ShowNotImplemented(); Pause(); break;
-                    case "11": FillSampleData(ids, brands, plates, workIds, dates, labor, parts, statuses, ref count, ref nextId); Pause(); break;
+                    case "1": ShowRequests(count); Pause(); break;
+                    case "2": AddRequest(ref count, ref nextId); Pause(); break;
+                    case "3": FindRequests(count); Pause(); break;
+                    case "4": case "5": case "6": case "7": case "8": case "9": case "10": case "12": ShowNotImplemented(); Pause(); break;
+                    case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -64,6 +70,7 @@ namespace AutoService
             Console.WriteLine("9 — експорт у CSV");
             Console.WriteLine("10 — довідник видів робіт");
             Console.WriteLine("11 — заповнити тестовими даними");
+            Console.WriteLine("12 — підсумки");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -88,12 +95,9 @@ namespace AutoService
             Console.Clear();
         }
 
-
         // Додає замовлення: збирає всі поля з перевіркою, відмовляє при повному сховищі,
         // номер призначає сама. count і nextId — ref, бо метод їх змінює.
-        static void AddRequest(int[] ids, string[] brands, string[] plates, int[] workIds, DateTime[] dates,
-            double[] labor, double[] parts, string[] statuses,
-            ref int count, ref int nextId)
+        static void AddRequest(ref int count, ref int nextId)
         {
             if (count == Capacity)
             {
@@ -105,7 +109,7 @@ namespace AutoService
             string brand = ReadText("Марка авто", 2, 12);
             string plate = ReadPlate("Держномер");
             int workId = ReadInt("Код виду робіт", 1, MaxWorkTypeCode);
-            DateTime date = ReadDate("Дата прийому", new DateTime(2000, 1, 1), DateTime.Today);
+            DateTime date = ReadDate("Дата прийому", MinDate, DateTime.Today);
             double laborCost = ReadDouble("Вартість робіт, грн", 0, 1000000);
             double partsCost = ReadDouble("Вартість запчастин, грн", 0, 1000000);
             string status = ReadStatus("Статус (прийнято / в роботі / виконано): ");
@@ -126,10 +130,20 @@ namespace AutoService
             Console.WriteLine($"Додано замовлення №{ids[count - 1]}.");
         }
 
-        // Виводить усі замовлення таблицею з вирівняними стовпцями й кількістю записів
-        static void PrintRequests(int[] ids, string[] brands, string[] plates, int[] workIds, DateTime[] dates,
-            double[] labor, double[] parts, string[] statuses,
-            int count)
+        // Виводить шапку таблиці замовлень
+        static void PrintTableHeader()
+        {
+            Console.WriteLine($"{"№",4} {"Марка",-13}{"Держномер",-11}{"Вид",4}{"Дата",11}{"Роботи",11}{"Запчастини",11} {"Статус",-10}");
+        }
+
+        // Виводить один рядок таблиці — замовлення з індексом i
+        static void PrintRequestRow(int i)
+        {
+            Console.WriteLine($"{ids[i],4} {brands[i],-13}{plates[i],-11}{workIds[i],4}{dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
+        }
+
+        // Виводить усі замовлення таблицею й кількість записів
+        static void PrintRequests(int count)
         {
             if (count == 0)
             {
@@ -137,12 +151,12 @@ namespace AutoService
                 return;
             }
 
-            Console.WriteLine($"{"№",4} {"Марка",-13}{"Держномер",-11}{"Вид",4}{"Дата",11}{"Роботи",11}{"Запчастини",11} {"Статус",-10}");
+            PrintTableHeader();
 
             // Обходимо до count, а не до ids.Length
             for (int i = 0; i < count; i++)
             {
-                Console.WriteLine($"{ids[i],4} {brands[i],-13}{plates[i],-11}{workIds[i],4}{dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
+                PrintRequestRow(i);
             }
 
             Console.WriteLine($"\nЗаписів: {count}.");
@@ -150,9 +164,7 @@ namespace AutoService
 
         // Заповнює сховище 7 готовими замовленнями без запитань (дати відраховуються від сьогодні).
         // Один запис навмисно давній — він не потрапляє в підсумок поточного місяця.
-        static void FillSampleData(int[] ids, string[] brands, string[] plates, int[] workIds, DateTime[] dates,
-            double[] labor, double[] parts, string[] statuses,
-            ref int count, ref int nextId)
+        static void FillSampleData(ref int count, ref int nextId)
         {
             string[] sampleBrands = { "Toyota", "Skoda", "Renault", "Volkswagen", "Honda", "Ford", "Opel" };
             string[] samplePlates = { "AA1234BB", "KA5678CK", "BC2041AH", "AE9090KM", "CE3377AA", "BH1100EO", "AM7410TT" };
@@ -188,23 +200,23 @@ namespace AutoService
 
         // Рахує суму (роботи + запчастини) по замовленнях виду workId за вказаний місяць.
         // Нічого не виводить. Для порожнього сховища повертає 0 — ділення тут немає.
-        static double CalculateMonthTotal(int[] workIds, DateTime[] dates, double[] labor, double[] parts,
-            int count, int workId, int year, int month)
+        static double CalculateMonthTotal(int[] workCodes, DateTime[] acceptDates, double[] laborCosts,
+            double[] partsCosts, int count, int workId, int year, int month)
         {
             double total = 0;
 
             for (int i = 0; i < count; i++)
             {
-                if (workIds[i] == workId && dates[i].Year == year && dates[i].Month == month)
+                if (workCodes[i] == workId && acceptDates[i].Year == year && acceptDates[i].Month == month)
                 {
-                    total += labor[i] + parts[i];
+                    total += laborCosts[i] + partsCosts[i];
                 }
             }
             return total;
         }
 
         // Виводить суму по кожному виду робіт за поточний місяць і загальну суму
-        static void PrintMonthTotals(int[] workIds, DateTime[] dates, double[] labor, double[] parts, int count)
+        static void PrintMonthTotals(int count)
         {
             DateTime today = DateTime.Today;
             double all = 0;
@@ -220,18 +232,148 @@ namespace AutoService
         }
 
         // Виводить таблицю замовлень, а під нею — підсумок за місяць
-        static void ShowRequests(int[] ids, string[] brands, string[] plates, int[] workIds, DateTime[] dates,
-            double[] labor, double[] parts, string[] statuses,
-            int count)
+        static void ShowRequests(int count)
         {
-            PrintRequests(ids, brands, plates, workIds, dates, labor, parts, statuses, count);
+            PrintRequests(count);
 
             if (count > 0)
             {
                 Console.WriteLine();
-                PrintMonthTotals(workIds, dates, labor, parts, count);
+                PrintMonthTotals(count);
             }
         }
+
+        // Повертає індекс замовлення з номером id або -1, якщо такого немає.
+        // Індекс (а не сам запис) потрібен, щоб дістати будь-яке поле з будь-якого масиву.
+        static int FindIndexById(int[] idList, int count, int id)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (idList[i] == id)
+                {
+                    return i;   // знайшли — виходимо одразу
+                }
+            }
+
+            return -1;          // дійшли до кінця, нічого немає
+        }
+
+        // Меню пошуку: вибір умови й виклик відповідного методу
+        static void FindRequests(int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє.");
+                return;
+            }
+
+            int kind = ReadInt("Шукати: 1 — за частиною марки, 2 — за діапазоном вартості робіт", 1, 2);
+
+            if (kind == 1)
+            {
+                SearchByBrand(count);
+            }
+            else
+            {
+                SearchByLabor(count);
+            }
+        }
+
+        // Пошук за частиною марки (з урахуванням регістру): виводить усі збіги й їх кількість
+        static void SearchByBrand(int count)
+        {
+            string query = ReadText("Частина марки авто", 1, 12);
+            int found = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (brands[i].Contains(query))
+                {
+                    if (found == 0)
+                    {
+                        PrintTableHeader();   // шапку друкуємо лише тоді, коли є що показувати
+                    }
+                    PrintRequestRow(i);
+                    found++;
+                }
+            }
+
+            PrintSearchResult(found);
+        }
+
+        // Пошук за діапазоном вартості робіт [low, high].
+        // Верхня межа читається з мінімумом low, тому нижня не може бути більшою за верхню.
+        static void SearchByLabor(int count)
+        {
+            double low = ReadDouble("Вартість робіт від, грн", 0, 1000000);
+            double high = ReadDouble("Вартість робіт до, грн", low, 1000000);
+            int found = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (labor[i] >= low && labor[i] <= high)
+                {
+                    if (found == 0)
+                    {
+                        PrintTableHeader();
+                    }
+                    PrintRequestRow(i);
+                    found++;
+                }
+            }
+
+            PrintSearchResult(found);
+        }
+
+        // Виводить підсумок пошуку: скільки знайдено, або що нічого не знайшлося
+        static void PrintSearchResult(int found)
+        {
+            if (found == 0)
+            {
+                Console.WriteLine("Нічого не знайдено.");
+            }
+            else
+            {
+                Console.WriteLine($"\nЗнайдено: {found}.");
+            }
+        }
+
+        // Розбирає дійсне число: крапка й кома однаково приймаються як роздільник.
+        // NaN та нескінченність відхиляються.
+        static bool TryParseDouble(string text, out double value)
+        {
+            value = 0;
+
+            if (text == null)
+            {
+                return false;
+            }
+
+            text = text.Trim().Replace(',', '.');
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            {
+                return false;
+            }
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        // Розбирає дату у форматі дд.мм.рррр
+        static bool TryParseDate(string text, out DateTime value)
+        {
+            if (text != null)
+            {
+                text = text.Trim();
+            }
+            return DateTime.TryParseExact(text, "d.M.yyyy", CultureInfo.InvariantCulture,
+                                          DateTimeStyles.None, out value);
+        }
+
+        // Перевіряє, що статус — один із допустимих
+        static bool IsValidStatus(string text)
+        {
+            return text == "прийнято" || text == "в роботі" || text == "виконано";
+        }
+
         // Читає дійсне число з клавіатури в межах [min, max].
         // Питає знову, доки не отримає прийнятне значення.
         static double ReadDouble(string prompt, double min, double max)
@@ -241,15 +383,8 @@ namespace AutoService
                 Console.Write($"{prompt} ({min:0.##}–{max:0.##}): ");
                 string text = Console.ReadLine();
 
-                // Крапка й кома однаково приймаються як роздільник
-                if (text != null)
-                {
-                    text = text.Trim().Replace(',', '.');
-                }
-
                 double value;
-                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-                    || double.IsNaN(value) || double.IsInfinity(value))
+                if (!TryParseDouble(text, out value))
                 {
                     Console.WriteLine("Помилка: потрібно ввести число.");
                     continue;
@@ -351,14 +486,8 @@ namespace AutoService
                 Console.Write($"{prompt} ({min:dd.MM.yyyy}–{max:dd.MM.yyyy}): ");
                 string text = Console.ReadLine();
 
-                if (text != null)
-                {
-                    text = text.Trim();
-                }
-
                 DateTime value;
-                if (!DateTime.TryParseExact(text, "d.M.yyyy", CultureInfo.InvariantCulture,
-                                            DateTimeStyles.None, out value))
+                if (!TryParseDate(text, out value))
                 {
                     Console.WriteLine("Помилка: введіть дату у форматі дд.мм.рррр, наприклад 05.11.2026.");
                     continue;
@@ -385,7 +514,7 @@ namespace AutoService
                     text = text.Trim().ToLower();
                 }
 
-                if (text == "прийнято" || text == "в роботі" || text == "виконано")
+                if (IsValidStatus(text))
                 {
                     return text;
                 }
