@@ -46,8 +46,9 @@ namespace AutoService
                     case "3": FindRequests(count); Pause(); break;
                     case "4": EditRequest(count); Pause(); break;
                     case "5": DeleteRequest(ref count); Pause(); break;
-                    case "6": case "7": case "8": case "9": case "10": case "12": ShowNotImplemented(); Pause(); break;
+                    case "6": case "7": case "8": case "9": case "10": ShowNotImplemented(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
+                    case "12": PrintSummary(count); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -592,6 +593,97 @@ namespace AutoService
             count--;
 
             Console.WriteLine($"Замовлення №{id} видалено. Лишилося записів: {count}.");
+        }
+
+        // Один прохід по масивах: рахує все для підсумків і віддає через out-параметри.
+        // monthTotals — масив на MaxWorkTypeCode елементів, який метод заповнює (масив передається
+        // посиланням): сума (роботи + запчастини) по кожному виду робіт за вказаний місяць.
+        // Нічого не виводить. Для порожнього сховища присвоює нулі й -1 та виходить.
+        static void CalculateSummary(int[] workCodes, DateTime[] acceptDates, double[] laborCosts,
+            double[] partsCosts, int count, int year, int month, double[] monthTotals,
+            out double maxLabor, out int maxIndex, out double minLabor, out int minIndex,
+            out double averageLabor)
+        {
+            for (int k = 0; k < monthTotals.Length; k++)
+            {
+                monthTotals[k] = 0;
+            }
+
+            maxLabor = 0;
+            maxIndex = -1;
+            minLabor = 0;
+            minIndex = -1;
+            averageLabor = 0;
+
+            if (count == 0)
+            {
+                return;   // порожній набір: звертатися до laborCosts[0] не можна
+            }
+
+            // Початкові значення беремо з першого елемента, а не з нуля
+            maxLabor = laborCosts[0];
+            maxIndex = 0;
+            minLabor = laborCosts[0];
+            minIndex = 0;
+
+            double sum = 0;   // накопичувач оголошено до циклу
+
+            for (int i = 0; i < count; i++)
+            {
+                sum += laborCosts[i];
+
+                if (laborCosts[i] > maxLabor)
+                {
+                    maxLabor = laborCosts[i];
+                    maxIndex = i;
+                }
+                if (laborCosts[i] < minLabor)
+                {
+                    minLabor = laborCosts[i];
+                    minIndex = i;
+                }
+
+                bool inMonth = acceptDates[i].Year == year && acceptDates[i].Month == month;
+                if (inMonth && workCodes[i] >= 1 && workCodes[i] <= monthTotals.Length)
+                {
+                    monthTotals[workCodes[i] - 1] += laborCosts[i] + partsCosts[i];
+                }
+            }
+
+            averageLabor = sum / count;   // count > 0, ділення на нуль неможливе
+        }
+
+        // Виводить підсумки: кількість, суми по видах робіт за місяць, найбільше й найменше, середнє
+        static void PrintSummary(int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає, підсумків немає.");
+                return;
+            }
+
+            DateTime today = DateTime.Today;
+            double[] monthTotals = new double[MaxWorkTypeCode];
+            double maxLabor, minLabor, averageLabor;
+            int maxIndex, minIndex;
+
+            CalculateSummary(workIds, dates, labor, parts, count, today.Year, today.Month, monthTotals,
+                out maxLabor, out maxIndex, out minLabor, out minIndex, out averageLabor);
+
+            double all = 0;
+
+            Console.WriteLine("Підсумки");
+            Console.WriteLine($"Записів: {count}");
+            Console.WriteLine($"Сума по видах робіт за {today:MM.yyyy} (роботи + запчастини):");
+            for (int k = 0; k < monthTotals.Length; k++)
+            {
+                Console.WriteLine($"  вид {k + 1}: {monthTotals[k],12:F2} грн");
+                all += monthTotals[k];
+            }
+            Console.WriteLine($"  разом: {all,12:F2} грн");
+            Console.WriteLine($"Найбільша вартість робіт: {maxLabor:F2} грн (замовлення №{ids[maxIndex]})");
+            Console.WriteLine($"Найменша вартість робіт: {minLabor:F2} грн (замовлення №{ids[minIndex]})");
+            Console.WriteLine($"Середня вартість робіт: {averageLabor:F2} грн");
         }
 
         // Розбирає дійсне число: крапка й кома однаково приймаються як роздільник.
