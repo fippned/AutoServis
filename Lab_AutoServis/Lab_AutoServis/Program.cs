@@ -44,7 +44,9 @@ namespace AutoService
                     case "1": ShowRequests(count); Pause(); break;
                     case "2": AddRequest(ref count, ref nextId); Pause(); break;
                     case "3": FindRequests(count); Pause(); break;
-                    case "4": case "5": case "6": case "7": case "8": case "9": case "10": case "12": ShowNotImplemented(); Pause(); break;
+                    case "4": EditRequest(count); Pause(); break;
+                    case "5": DeleteRequest(ref count); Pause(); break;
+                    case "6": case "7": case "8": case "9": case "10": case "12": ShowNotImplemented(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
@@ -336,6 +338,260 @@ namespace AutoService
             {
                 Console.WriteLine($"\nЗнайдено: {found}.");
             }
+        }
+
+        // Читає рядок для зміни поля. Порожній Enter означає «залишити як було» — повертає null.
+        static string ReadOptional(string prompt)
+        {
+            Console.Write($"{prompt}: ");
+            string text = Console.ReadLine();
+
+            if (text == null)
+            {
+                return null;
+            }
+
+            text = text.Trim();
+            return text.Length == 0 ? null : text;
+        }
+
+        // Змінює текстове поле: порожній Enter повертає поточне значення
+        static string EditText(string prompt, string current, int minLength, int maxLength)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"{prompt} [{current}] ({minLength}–{maxLength} символів)");
+
+                if (input == null)
+                {
+                    return current;
+                }
+                if (input.Length >= minLength && input.Length <= maxLength)
+                {
+                    return input;
+                }
+                Console.WriteLine($"Помилка: довжина має бути від {minLength} до {maxLength} символів.");
+            }
+        }
+
+        // Змінює держномер: порожній Enter повертає поточне значення
+        static string EditPlate(string current)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"Держномер [{current}] (4–10 літер і цифр)");
+
+                if (input == null)
+                {
+                    return current;
+                }
+
+                input = input.ToUpper();
+                if (input.Length >= 4 && input.Length <= 10 && OnlyLettersAndDigits(input))
+                {
+                    return input;
+                }
+                Console.WriteLine("Помилка: потрібно 4–10 літер і цифр, без пробілів.");
+            }
+        }
+
+        // Змінює ціле поле: порожній Enter повертає поточне значення
+        static int EditInt(string prompt, int current, int min, int max)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"{prompt} [{current}] ({min}–{max})");
+
+                if (input == null)
+                {
+                    return current;
+                }
+
+                int value;
+                if (!int.TryParse(input, out value))
+                {
+                    Console.WriteLine("Помилка: потрібно ввести ціле число.");
+                    continue;
+                }
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min} до {max}.");
+                    continue;
+                }
+                return value;
+            }
+        }
+
+        // Змінює дійсне поле: порожній Enter повертає поточне значення
+        static double EditDouble(string prompt, double current, double min, double max)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"{prompt} [{current:F2}] ({min:0.##}–{max:0.##})");
+
+                if (input == null)
+                {
+                    return current;
+                }
+
+                double value;
+                if (!TryParseDouble(input, out value))
+                {
+                    Console.WriteLine("Помилка: потрібно ввести число.");
+                    continue;
+                }
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min:0.##} до {max:0.##}.");
+                    continue;
+                }
+                return value;
+            }
+        }
+
+        // Змінює дату: порожній Enter повертає поточне значення
+        static DateTime EditDate(string prompt, DateTime current, DateTime min, DateTime max)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"{prompt} [{current:dd.MM.yyyy}] ({min:dd.MM.yyyy}–{max:dd.MM.yyyy})");
+
+                if (input == null)
+                {
+                    return current;
+                }
+
+                DateTime value;
+                if (!TryParseDate(input, out value))
+                {
+                    Console.WriteLine("Помилка: введіть дату у форматі дд.мм.рррр, наприклад 05.11.2026.");
+                    continue;
+                }
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: дата має бути від {min:dd.MM.yyyy} до {max:dd.MM.yyyy}.");
+                    continue;
+                }
+                return value;
+            }
+        }
+
+        // Змінює статус: порожній Enter повертає поточне значення
+        static string EditStatus(string current)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"Статус [{current}] (прийнято / в роботі / виконано)");
+
+                if (input == null)
+                {
+                    return current;
+                }
+
+                input = input.ToLower();
+                if (IsValidStatus(input))
+                {
+                    return input;
+                }
+                Console.WriteLine("Помилка: допустимі статуси — прийнято, в роботі, виконано.");
+            }
+        }
+
+        // Змінює замовлення за номером. Номер не редагується.
+        static void EditRequest(int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє.");
+                return;
+            }
+
+            int id = ReadInt("Номер замовлення", 1, int.MaxValue);
+            int index = FindIndexById(ids, count, id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Замовлення №{id} не знайдено.");
+                return;
+            }
+
+            Console.WriteLine("Поточні значення — у квадратних дужках. Порожній Enter лишає поле без змін.");
+
+            // Спершу збираємо нові значення в локальні змінні...
+            string brand = EditText("Марка авто", brands[index], 2, 12);
+            string plate = EditPlate(plates[index]);
+            int workId = EditInt("Код виду робіт", workIds[index], 1, MaxWorkTypeCode);
+            DateTime date = EditDate("Дата прийому", dates[index], MinDate, DateTime.Today);
+            double laborCost = EditDouble("Вартість робіт, грн", labor[index], 0, 1000000);
+            double partsCost = EditDouble("Вартість запчастин, грн", parts[index], 0, 1000000);
+            string status = EditStatus(statuses[index]);
+
+            // ...і лише потім записуємо їх у масиви
+            brands[index] = brand;
+            plates[index] = plate;
+            workIds[index] = workId;
+            dates[index] = date;
+            labor[index] = laborCost;
+            parts[index] = partsCost;
+            statuses[index] = status;
+
+            Console.WriteLine($"Замовлення №{id} змінено.");
+        }
+
+        // Питає підтвердження: true лише для відповіді «так»
+        static bool Confirm(string question)
+        {
+            Console.Write($"{question} (так/ні): ");
+            string text = Console.ReadLine();
+
+            return text != null && text.Trim().ToLower() == "так";
+        }
+
+        // Видаляє замовлення за номером зі зсувом усіх масивів. count — ref, бо він зменшується.
+        // Три перевірки (порожнє сховище, неіснуючий номер, відмова) виходять з методу одразу,
+        // тому основний код лишається без вкладених if.
+        static void DeleteRequest(ref int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє.");
+                return;
+            }
+
+            int id = ReadInt("Номер замовлення", 1, int.MaxValue);
+            int index = FindIndexById(ids, count, id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Замовлення №{id} не знайдено.");
+                return;
+            }
+
+            if (!Confirm($"Видалити замовлення №{id} ({brands[index]}, {plates[index]})?"))
+            {
+                Console.WriteLine("Скасовано.");
+                return;
+            }
+
+            // Усе, що стоїть після видаленого, зсуваємо на одну позицію вліво.
+            // Цикл іде до count - 1: на останньому витку береться i + 1.
+            // Зсуваємо ВСІ паралельні масиви в одному циклі, інакше записи перемішаються.
+            for (int i = index; i < count - 1; i++)
+            {
+                ids[i] = ids[i + 1];
+                brands[i] = brands[i + 1];
+                plates[i] = plates[i + 1];
+                workIds[i] = workIds[i + 1];
+                dates[i] = dates[i + 1];
+                labor[i] = labor[i + 1];
+                parts[i] = parts[i + 1];
+                statuses[i] = statuses[i + 1];
+            }
+
+            // Остання комірка тепер поза count — наступне додавання її перезапише
+            count--;
+
+            Console.WriteLine($"Замовлення №{id} видалено. Лишилося записів: {count}.");
         }
 
         // Розбирає дійсне число: крапка й кома однаково приймаються як роздільник.
