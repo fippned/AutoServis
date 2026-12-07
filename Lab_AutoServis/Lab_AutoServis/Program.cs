@@ -33,6 +33,9 @@ namespace AutoService
         static int catCount = 0;                             // скільки видів у довіднику
         static int nextCatId = 1;                            // код, який отримає наступний вид
 
+        // Короткі назви місяців для шапки зведеної таблиці (індекс = номер місяця − 1)
+        static readonly string[] MonthNames = { "Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру" };
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -54,7 +57,8 @@ namespace AutoService
                     case "3": FindRequests(count); Pause(); break;
                     case "4": EditRequest(count); Pause(); break;
                     case "5": DeleteRequest(ref count); Pause(); break;
-                    case "6": case "7": case "8": case "9": ShowNotImplemented(); Pause(); break;
+                    case "6": ShowPivot(count); Pause(); break;
+                    case "7": case "8": case "9": ShowNotImplemented(); Pause(); break;
                     case "10": ManageCategories(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
@@ -371,6 +375,109 @@ namespace AutoService
                     return id;
                 }
             }
+        }
+
+        // Будує зведену таблицю: рядок — вид із довідника, стовпець — місяць року year.
+        // Один метод для двох режимів: sumMode = false рахує кількість записів, true — суму
+        // (роботи + запчастини). Нічого не виводить, лише повертає масив.
+        static double[,] BuildGrid(int count, int year, bool sumMode)
+        {
+            double[,] grid = new double[catCount, 12];   // нулі — початкове значення комірок
+
+            for (int i = 0; i < count; i++)
+            {
+                int row = CategoryIndex(workIds[i]);   // код виду → номер рядка
+                int col = dates[i].Month - 1;          // місяці 1..12, а індекси 0..11
+
+                if (dates[i].Year == year && row >= 0)
+                {
+                    if (sumMode)
+                    {
+                        grid[row, col] += labor[i] + parts[i];
+                    }
+                    else
+                    {
+                        grid[row, col] += 1;
+                    }
+                }
+            }
+
+            return grid;
+        }
+
+        // Друкує таблицю з підсумками: справа — сума рядка, внизу — сума стовпців,
+        // у куті — загальна сума. Вимкнені види позначені зірочкою.
+        static void PrintGrid(double[,] grid, bool sumMode, int year)
+        {
+            int rows = grid.GetLength(0);   // кількість видів
+            int cols = grid.GetLength(1);   // 12 місяців
+
+            string unit = sumMode ? "сума, грн" : "кількість записів";
+            Console.WriteLine($"Зведена таблиця за {year} рік ({unit})");
+
+            Console.Write($"{"Вид робіт",-13}");
+            for (int c = 0; c < cols; c++)
+            {
+                Console.Write($"{MonthNames[c],8}");
+            }
+            Console.WriteLine($"{"Разом",9}");
+
+            double[] colTotals = new double[cols];   // підсумки стовпців — поза циклами
+            double grandTotal = 0;                   // загальна сума — теж
+
+            for (int r = 0; r < rows; r++)
+            {
+                double rowTotal = 0;   // оголошено ВСЕРЕДИНІ зовнішнього циклу: для кожного рядка з нуля
+
+                string mark = catActive[r] ? " " : "*";
+                Console.Write($"{mark}{catNames[r],-12}");
+
+                for (int c = 0; c < cols; c++)
+                {
+                    Console.Write($"{grid[r, c],8:0.##}");
+                    rowTotal += grid[r, c];
+                    colTotals[c] += grid[r, c];
+                }
+
+                Console.WriteLine($"{rowTotal,9:0.##}");
+                grandTotal += rowTotal;
+            }
+
+            Console.Write($" {"Разом",-12}");
+            double colSum = 0;
+            for (int c = 0; c < cols; c++)
+            {
+                Console.Write($"{colTotals[c],8:0.##}");
+                colSum += colTotals[c];
+            }
+            Console.WriteLine($"{grandTotal,9:0.##}");
+
+            // Перевірка: два способи підсумувати одну таблицю мають дати одне число
+            bool ok = Math.Abs(grandTotal - colSum) < 0.005;
+            string verdict = ok ? "збігається" : "НЕ ЗБІГАЄТЬСЯ";
+            Console.WriteLine($"Перевірка: сума підсумків рядків = {grandTotal:0.##}, сума підсумків стовпців = {colSum:0.##} — {verdict}");
+            Console.WriteLine("* — вид вимкнений у довіднику");
+        }
+
+        // Пункт меню 6: питає рік і режим, будує та друкує зведену таблицю
+        static void ShowPivot(int count)
+        {
+            if (catCount == 0)
+            {
+                Console.WriteLine("Довідник порожній, зведену таблицю будувати нема з чого.");
+                return;
+            }
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає, зведена таблиця порожня.");
+                return;
+            }
+
+            int year = ReadInt("Рік", MinDate.Year, DateTime.Today.Year);
+            int mode = ReadInt("Що рахувати: 1 — кількість записів, 2 — сума (роботи + запчастини)", 1, 2);
+
+            double[,] grid = BuildGrid(count, year, mode == 2);
+            PrintGrid(grid, mode == 2, year);
         }
 
         // Виводить шапку таблиці замовлень
