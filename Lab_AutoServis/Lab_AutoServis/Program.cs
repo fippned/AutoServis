@@ -25,6 +25,15 @@ namespace AutoService
         static double[] parts = new double[Capacity];      // вартість запчастин
         static string[] statuses = new string[Capacity];   // статус
 
+        // Довідник видів робіт — теж паралельні масиви: код, назва, ознака «активний».
+        // Вид не видаляють, а вимикають, щоб старі записи не втратили назву виду.
+        const int CatCapacity = 20;
+        static int[] catIds = new int[CatCapacity];          // код виду робіт
+        static string[] catNames = new string[CatCapacity];  // назва
+        static bool[] catActive = new bool[CatCapacity];     // true — можна вибирати в нових записах
+        static int catCount = 0;                             // скільки видів у довіднику
+        static int nextCatId = 1;                            // код, який отримає наступний вид
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -46,7 +55,8 @@ namespace AutoService
                     case "3": FindRequests(count); Pause(); break;
                     case "4": EditRequest(count); Pause(); break;
                     case "5": DeleteRequest(ref count); Pause(); break;
-                    case "6": case "7": case "8": case "9": case "10": ShowNotImplemented(); Pause(); break;
+                    case "6": case "7": case "8": case "9": ShowNotImplemented(); Pause(); break;
+                    case "10": ManageCategories(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
                     case "0": running = false; break;
@@ -131,6 +141,171 @@ namespace AutoService
             nextId++;
 
             Console.WriteLine($"Додано замовлення №{ids[count - 1]}.");
+        }
+
+        // Шукає вид робіт за кодом. Повертає індекс або -1, якщо коду немає
+        static int CategoryIndex(int id)
+        {
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catIds[i] == id)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        // Шукає вид робіт за назвою без урахування регістру. Повертає індекс або -1
+        static int CategoryIndexByName(string name)
+        {
+            for (int i = 0; i < catCount; i++)
+            {
+                if (string.Equals(catNames[i], name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        // Назва виду за кодом (для таблиць). Невідомий код — знак питання
+        static string CategoryName(int id)
+        {
+            int index = CategoryIndex(id);
+            if (index == -1)
+            {
+                return "?";
+            }
+            return catNames[index];
+        }
+
+        // Скільки видів зараз активні
+        static int CountActive()
+        {
+            int total = 0;
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catActive[i])
+                {
+                    total++;
+                }
+            }
+            return total;
+        }
+
+        // Виводить довідник. onlyActive = true — лише активні (для вибору), false — усі зі станом
+        static void PrintCategories(bool onlyActive)
+        {
+            int shown = 0;
+            for (int i = 0; i < catCount; i++)
+            {
+                if (onlyActive && !catActive[i])
+                {
+                    continue;
+                }
+                if (shown == 0)
+                {
+                    Console.WriteLine($"{"Код",4}  {"Назва",-16}Стан");
+                }
+                string state = catActive[i] ? "активний" : "вимкнений";
+                Console.WriteLine($"{catIds[i],4}  {catNames[i],-16}{state}");
+                shown++;
+            }
+
+            if (shown == 0)
+            {
+                Console.WriteLine("Довідник порожній.");
+            }
+        }
+
+        // Додає вид робіт: назва має бути унікальною, нові види активні.
+        static void AddCategory()
+        {
+            if (catCount == CatCapacity)
+            {
+                Console.WriteLine("Довідник заповнений.");
+                return;
+            }
+
+            string name = ReadText("Назва виду робіт", 2, 12);
+
+            if (CategoryIndexByName(name) != -1)
+            {
+                Console.WriteLine($"Вид «{name}» уже є в довіднику.");
+                return;
+            }
+
+            catIds[catCount] = nextCatId;
+            catNames[catCount] = name;
+            catActive[catCount] = true;
+            catCount++;
+            nextCatId++;
+
+            Console.WriteLine($"Додано вид робіт «{name}», код {catIds[catCount - 1]}.");
+        }
+
+        // Вимикає вид робіт: рядок лишається, але його не можна вибрати в нових записах
+        static void DisableCategory()
+        {
+            if (catCount == 0)
+            {
+                Console.WriteLine("Довідник порожній.");
+                return;
+            }
+
+            PrintCategories(false);
+            int id = ReadInt("Код виду для вимкнення", 1, CatCapacity);
+            int index = CategoryIndex(id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Виду з кодом {id} немає.");
+                return;
+            }
+            if (!catActive[index])
+            {
+                Console.WriteLine("Цей вид уже вимкнений.");
+                return;
+            }
+            if (!Confirm($"Вимкнути «{catNames[index]}»?"))
+            {
+                Console.WriteLine("Скасовано.");
+                return;
+            }
+
+            catActive[index] = false;
+            Console.WriteLine("Вид вимкнено. Старі записи його зберігають.");
+        }
+
+        // Підменю довідника
+        static void ManageCategories()
+        {
+            bool back = false;
+            while (!back)
+            {
+                Console.WriteLine("=== Довідник видів робіт ===");
+                Console.WriteLine("1 — показати всі");
+                Console.WriteLine("2 — додати вид");
+                Console.WriteLine("3 — вимкнути вид");
+                Console.WriteLine("0 — назад");
+                Console.Write("Ваш вибір: ");
+                string choice = Console.ReadLine();
+                Console.WriteLine();
+
+                switch (choice)
+                {
+                    case "1": PrintCategories(false); break;
+                    case "2": AddCategory(); break;
+                    case "3": DisableCategory(); break;
+                    case "0": back = true; break;
+                    default: ShowUnknownChoice(); break;
+                }
+                if (!back)
+                {
+                    Console.WriteLine();
+                }
+            }
         }
 
         // Виводить шапку таблиці замовлень
