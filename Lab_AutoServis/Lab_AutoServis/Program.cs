@@ -7,7 +7,6 @@ namespace AutoService
     internal class Program
     {
         const int Capacity = 100;        // скільки комірок виділено в кожному масиві
-        const int MaxWorkTypeCode = 6;   // найбільший код виду робіт (довідник з'явиться в роботі 12)
 
         static readonly DateTime MinDate = new DateTime(2000, 1, 1);   // найраніша допустима дата прийому
 
@@ -19,7 +18,7 @@ namespace AutoService
         static int[] ids = new int[Capacity];              // номер замовлення
         static string[] brands = new string[Capacity];     // марка авто
         static string[] plates = new string[Capacity];     // держномер
-        static int[] workIds = new int[Capacity];          // код виду робіт (з довідника)
+        static int[] workIds = new int[Capacity];          // код виду робіт (код із довідника, не назва)
         static DateTime[] dates = new DateTime[Capacity];  // дата прийому
         static double[] labor = new double[Capacity];      // вартість робіт
         static double[] parts = new double[Capacity];      // вартість запчастин
@@ -117,11 +116,18 @@ namespace AutoService
                 Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
                 return;
             }
+            if (CountActive() == 0)
+            {
+                Console.WriteLine("Немає активних видів робіт. Спершу додайте вид у довіднику (пункт 10).");
+                return;
+            }
 
             // Спершу збираємо всі значення в локальні змінні...
             string brand = ReadText("Марка авто", 2, 12);
             string plate = ReadPlate("Держномер");
-            int workId = ReadInt("Код виду робіт", 1, MaxWorkTypeCode);
+            Console.WriteLine("Доступні види робіт:");
+            PrintCategories(true);
+            int workId = ReadCategoryId("Код виду робіт");
             DateTime date = ReadDate("Дата прийому", MinDate, DateTime.Today);
             double laborCost = ReadDouble("Вартість робіт, грн", 0, 1000000);
             double partsCost = ReadDouble("Вартість запчастин, грн", 0, 1000000);
@@ -308,16 +314,75 @@ namespace AutoService
             }
         }
 
+        // Просить код виду робіт, доки не буде введено код активного виду з довідника
+        static int ReadCategoryId(string prompt)
+        {
+            while (true)
+            {
+                int id = ReadInt(prompt, 1, CatCapacity);
+                int index = CategoryIndex(id);
+
+                if (index == -1)
+                {
+                    Console.WriteLine("Такого коду немає в довіднику.");
+                }
+                else if (!catActive[index])
+                {
+                    Console.WriteLine("Цей вид вимкнений, оберіть активний.");
+                }
+                else
+                {
+                    return id;
+                }
+            }
+        }
+
+        // Те саме для редагування: порожній Enter лишає поточний вид (навіть якщо його вимкнено)
+        static int EditCategoryId(string prompt, int current)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} [{CategoryName(current)}]: ");
+                string line = Console.ReadLine().Trim();
+
+                if (line == "")
+                {
+                    return current;
+                }
+
+                int id;
+                if (!int.TryParse(line, out id))
+                {
+                    Console.WriteLine("Введіть ціле число.");
+                    continue;
+                }
+
+                int index = CategoryIndex(id);
+                if (index == -1)
+                {
+                    Console.WriteLine("Такого коду немає в довіднику.");
+                }
+                else if (!catActive[index])
+                {
+                    Console.WriteLine("Цей вид вимкнений, оберіть активний.");
+                }
+                else
+                {
+                    return id;
+                }
+            }
+        }
+
         // Виводить шапку таблиці замовлень
         static void PrintTableHeader()
         {
-            Console.WriteLine($"{"№",4} {"Марка",-13}{"Держномер",-11}{"Вид",4}{"Дата",11}{"Роботи",11}{"Запчастини",11} {"Статус",-10}");
+            Console.WriteLine($"{"№",4} {"Марка",-13}{"Держномер",-11}{"Вид робіт",-16}{"Дата",11}{"Роботи",11}{"Запчастини",11} {"Статус",-10}");
         }
 
         // Виводить один рядок таблиці — замовлення з індексом i
         static void PrintRequestRow(int i)
         {
-            Console.WriteLine($"{ids[i],4} {brands[i],-13}{plates[i],-11}{workIds[i],4}{dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
+            Console.WriteLine($"{ids[i],4} {brands[i],-13}{plates[i],-11}{CategoryName(workIds[i]),-16}{dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
         }
 
         // Виводить усі замовлення таблицею й кількість записів
@@ -340,6 +405,25 @@ namespace AutoService
             Console.WriteLine($"\nЗаписів: {count}.");
         }
 
+        // Якщо довідник порожній — додає шість видів робіт. Інакше нічого не робить
+        static void FillSampleCategories()
+        {
+            if (catCount > 0)
+            {
+                return;
+            }
+
+            string[] names = { "Діагностика", "Двигун", "Гальма", "Підвіска", "Шиномонтаж", "Електрика" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                catIds[catCount] = nextCatId;
+                catNames[catCount] = names[i];
+                catActive[catCount] = true;
+                catCount++;
+                nextCatId++;
+            }
+        }
+
         // Заповнює сховище 7 готовими замовленнями без запитань (дати відраховуються від сьогодні).
         // Один запис навмисно давній — він не потрапляє в підсумок поточного місяця.
         static void FillSampleData(ref int count, ref int nextId)
@@ -358,12 +442,14 @@ namespace AutoService
                 return;
             }
 
+            FillSampleCategories();   // без довідника записам нікуди посилатися
+
             for (int i = 0; i < sampleBrands.Length; i++)
             {
                 ids[count] = nextId;
                 brands[count] = sampleBrands[i];
                 plates[count] = samplePlates[i];
-                workIds[count] = sampleWorkIds[i];
+                workIds[count] = catIds[(sampleWorkIds[i] - 1) % catCount];   // код з довідника, а не число навмання
                 dates[count] = DateTime.Today.AddDays(-sampleDaysAgo[i]);
                 labor[count] = sampleLabor[i];
                 parts[count] = sampleParts[i];
@@ -393,20 +479,20 @@ namespace AutoService
             return total;
         }
 
-        // Виводить суму по кожному виду робіт за поточний місяць і загальну суму
+        // Виводить суму по кожному виду робіт із довідника за поточний місяць і загальну суму
         static void PrintMonthTotals(int count)
         {
             DateTime today = DateTime.Today;
             double all = 0;
 
             Console.WriteLine($"Сума по видах робіт за {today:MM.yyyy} (роботи + запчастини):");
-            for (int code = 1; code <= MaxWorkTypeCode; code++)
+            for (int k = 0; k < catCount; k++)
             {
-                double total = CalculateMonthTotal(workIds, dates, labor, parts, count, code, today.Year, today.Month);
-                Console.WriteLine($"  вид {code}: {total,12:F2} грн");
+                double total = CalculateMonthTotal(workIds, dates, labor, parts, count, catIds[k], today.Year, today.Month);
+                Console.WriteLine($"  {catNames[k],-15}{total,12:F2} грн");
                 all += total;
             }
-            Console.WriteLine($"  разом: {all,12:F2} грн");
+            Console.WriteLine($"  {"разом",-15}{all,12:F2} грн");
         }
 
         // Виводить таблицю замовлень, а під нею — підсумок за місяць
@@ -696,7 +782,9 @@ namespace AutoService
             // Спершу збираємо нові значення в локальні змінні...
             string brand = EditText("Марка авто", brands[index], 2, 12);
             string plate = EditPlate(plates[index]);
-            int workId = EditInt("Код виду робіт", workIds[index], 1, MaxWorkTypeCode);
+            Console.WriteLine("Доступні види робіт:");
+            PrintCategories(true);
+            int workId = EditCategoryId("Код виду робіт", workIds[index]);
             DateTime date = EditDate("Дата прийому", dates[index], MinDate, DateTime.Today);
             double laborCost = EditDouble("Вартість робіт, грн", labor[index], 0, 1000000);
             double partsCost = EditDouble("Вартість запчастин, грн", parts[index], 0, 1000000);
@@ -771,8 +859,8 @@ namespace AutoService
         }
 
         // Один прохід по масивах: рахує все для підсумків і віддає через out-параметри.
-        // monthTotals — масив на MaxWorkTypeCode елементів, який метод заповнює (масив передається
-        // посиланням): сума (роботи + запчастини) по кожному виду робіт за вказаний місяць.
+        // monthTotals — масив на catCount елементів (по одному на вид із довідника), який метод
+        // заповнює (масив передається посиланням): сума (роботи + запчастини) за вказаний місяць.
         // Нічого не виводить. Для порожнього сховища присвоює нулі й -1 та виходить.
         static void CalculateSummary(int[] workCodes, DateTime[] acceptDates, double[] laborCosts,
             double[] partsCosts, int count, int year, int month, double[] monthTotals,
@@ -819,9 +907,10 @@ namespace AutoService
                 }
 
                 bool inMonth = acceptDates[i].Year == year && acceptDates[i].Month == month;
-                if (inMonth && workCodes[i] >= 1 && workCodes[i] <= monthTotals.Length)
+                int kind = CategoryIndex(workCodes[i]);
+                if (inMonth && kind >= 0 && kind < monthTotals.Length)
                 {
-                    monthTotals[workCodes[i] - 1] += laborCosts[i] + partsCosts[i];
+                    monthTotals[kind] += laborCosts[i] + partsCosts[i];
                 }
             }
 
@@ -838,7 +927,7 @@ namespace AutoService
             }
 
             DateTime today = DateTime.Today;
-            double[] monthTotals = new double[MaxWorkTypeCode];
+            double[] monthTotals = new double[catCount];
             double maxLabor, minLabor, averageLabor;
             int maxIndex, minIndex;
 
@@ -852,10 +941,10 @@ namespace AutoService
             Console.WriteLine($"Сума по видах робіт за {today:MM.yyyy} (роботи + запчастини):");
             for (int k = 0; k < monthTotals.Length; k++)
             {
-                Console.WriteLine($"  вид {k + 1}: {monthTotals[k],12:F2} грн");
+                Console.WriteLine($"  {catNames[k],-15}{monthTotals[k],12:F2} грн");
                 all += monthTotals[k];
             }
-            Console.WriteLine($"  разом: {all,12:F2} грн");
+            Console.WriteLine($"  {"разом",-15}{all,12:F2} грн");
             Console.WriteLine($"Найбільша вартість робіт: {maxLabor:F2} грн (замовлення №{ids[maxIndex]})");
             Console.WriteLine($"Найменша вартість робіт: {minLabor:F2} грн (замовлення №{ids[minIndex]})");
             Console.WriteLine($"Середня вартість робіт: {averageLabor:F2} грн");
