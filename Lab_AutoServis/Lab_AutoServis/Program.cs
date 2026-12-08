@@ -638,27 +638,31 @@ namespace AutoService
                 return;
             }
 
-            int kind = ReadInt("Шукати: 1 — за частиною марки, 2 — за діапазоном вартості робіт", 1, 2);
+            int kind = ReadInt("Шукати: 1 — за частиною марки, 2 — за діапазоном вартості робіт, 3 — у всіх текстових полях", 1, 3);
 
             if (kind == 1)
             {
                 SearchByBrand(count);
             }
-            else
+            else if (kind == 2)
             {
                 SearchByLabor(count);
             }
+            else
+            {
+                SearchAnywhere(count);
+            }
         }
 
-        // Пошук за частиною марки (з урахуванням регістру): виводить усі збіги й їх кількість
+        // Пошук за частиною марки без урахування регістру й зайвих пробілів: виводить усі збіги й їх кількість
         static void SearchByBrand(int count)
         {
-            string query = ReadText("Частина марки авто", 1, 12);
+            string query = ReadText("Частина марки авто", 1, 50);   // ReadText уже нормалізує запит
             int found = 0;
 
             for (int i = 0; i < count; i++)
             {
-                if (brands[i].Contains(query))
+                if (Matches(brands[i], query, false))
                 {
                     if (found == 0)
                     {
@@ -689,6 +693,52 @@ namespace AutoService
                         PrintTableHeader();
                     }
                     PrintRequestRow(i);
+                    found++;
+                }
+            }
+
+            PrintSearchResult(found);
+        }
+
+        // Пошук одного запиту в усіх текстових полях: марка, держномер, вид робіт, статус.
+        // Показує записи, де збіглося хоч одне поле, і під кожним — у яких саме полях.
+        // Режим: 1 — де завгодно в значенні, 2 — лише з початку значення.
+        static void SearchAnywhere(int count)
+        {
+            string query = ReadText("Запит", 1, 50);
+            int mode = ReadInt("Режим: 1 — будь-де в значенні, 2 — лише з початку значення", 1, 2);
+            bool fromStart = mode == 2;
+            int found = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                string where = "";   // назви полів зі збігом, через кому
+
+                if (Matches(brands[i], query, fromStart))
+                {
+                    where += "марка";
+                }
+                if (Matches(plates[i], query, fromStart))
+                {
+                    where += (where.Length > 0 ? ", " : "") + "держномер";
+                }
+                if (Matches(CategoryName(workIds[i]), query, fromStart))
+                {
+                    where += (where.Length > 0 ? ", " : "") + "вид робіт";
+                }
+                if (Matches(statuses[i], query, fromStart))
+                {
+                    where += (where.Length > 0 ? ", " : "") + "статус";
+                }
+
+                if (where.Length > 0)
+                {
+                    if (found == 0)
+                    {
+                        PrintTableHeader();
+                    }
+                    PrintRequestRow(i);
+                    Console.WriteLine($"      ↳ збіг у полі: {where}");
                     found++;
                 }
             }
@@ -802,6 +852,18 @@ namespace AutoService
             }
 
             return value.Substring(0, width - 1) + "…";
+        }
+
+        // Чи є query у значенні value без урахування регістру.
+        // fromStart = false — де завгодно (IndexOf), true — лише з початку (StartsWith).
+        static bool Matches(string value, string query, bool fromStart)
+        {
+            if (fromStart)
+            {
+                return value.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         // Читає рядок для зміни поля. Порожній Enter означає «залишити як було» — повертає null.
