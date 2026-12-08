@@ -127,7 +127,7 @@ namespace AutoService
             }
 
             // Спершу збираємо всі значення в локальні змінні...
-            string brand = ReadText("Марка авто", 2, 12);
+            string brand = ReadName("Марка авто", 2, 12);
             string plate = ReadPlate("Держномер");
             Console.WriteLine("Доступні види робіт:");
             PrintCategories(true);
@@ -238,7 +238,7 @@ namespace AutoService
                 return;
             }
 
-            string name = ReadText("Назва виду робіт", 2, 12);
+            string name = ReadName("Назва виду робіт", 2, 12);
 
             if (CategoryIndexByName(name) != -1)
             {
@@ -709,18 +709,95 @@ namespace AutoService
             }
         }
 
+        // Приводить введений текст до ладу: null → "", прибирає пробіли по краях
+        // і стискає кілька пробілів підряд до одного. Рядок незмінний, тому повертаємо новий.
+        static string Normalize(string input)
+        {
+            if (input == null)
+            {
+                return "";
+            }
+
+            string result = input.Trim();   // результат потрібно присвоїти, інакше він пропаде
+
+            while (result.Contains("  "))   // за один прохід три пробіли стають двома, тому цикл
+            {
+                result = result.Replace("  ", " ");
+            }
+
+            return result;
+        }
+
+        // Перевіряє текст за змістом: лише літери, пробіли, дефіси й апострофи,
+        // причому літер щонайменше дві. Цифри й службові символи не проходять.
+        static bool LooksLikeName(string value)
+        {
+            int letters = 0;
+
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];   // value[i] — це char, порівнюємо з одинарними лапками
+
+                if (char.IsLetter(c))
+                {
+                    letters++;
+                }
+                else if (c != ' ' && c != '-' && c != '\'' && c != '’' && c != 'ʼ')
+                {
+                    return false;   // апостроф буває трьох видів, дефіс і пробіл дозволені окремо
+                }
+            }
+
+            return letters >= 2;
+        }
+
+        // Читає назву (марка, вид робіт): нормалізує, перевіряє довжину й зміст
+        static string ReadName(string prompt, int minLength, int maxLength)
+        {
+            while (true)
+            {
+                string value = ReadText(prompt, minLength, maxLength);
+
+                if (LooksLikeName(value))
+                {
+                    return value;
+                }
+                Console.WriteLine("Помилка: дозволені літери, пробіли, дефіси й апострофи, щонайменше дві літери.");
+            }
+        }
+
+        // Змінює назву: порожній Enter лишає поточне значення; нове перевіряється так само, як при додаванні
+        static string EditName(string prompt, string current, int minLength, int maxLength)
+        {
+            while (true)
+            {
+                string input = ReadOptional($"{prompt} [{current}] ({minLength}–{maxLength} символів)");
+
+                if (input == null)
+                {
+                    return current;
+                }
+                if (input.Length < minLength || input.Length > maxLength)
+                {
+                    Console.WriteLine($"Помилка: довжина має бути від {minLength} до {maxLength} символів.");
+                }
+                else if (!LooksLikeName(input))
+                {
+                    Console.WriteLine("Помилка: дозволені літери, пробіли, дефіси й апострофи, щонайменше дві літери.");
+                }
+                else
+                {
+                    return input;
+                }
+            }
+        }
+
         // Читає рядок для зміни поля. Порожній Enter означає «залишити як було» — повертає null.
         static string ReadOptional(string prompt)
         {
             Console.Write($"{prompt}: ");
-            string text = Console.ReadLine();
+            string text = Normalize(Console.ReadLine());
 
-            if (text == null)
-            {
-                return null;
-            }
-
-            text = text.Trim();
             return text.Length == 0 ? null : text;
         }
 
@@ -887,7 +964,7 @@ namespace AutoService
             Console.WriteLine("Поточні значення — у квадратних дужках. Порожній Enter лишає поле без змін.");
 
             // Спершу збираємо нові значення в локальні змінні...
-            string brand = EditText("Марка авто", brands[index], 2, 12);
+            string brand = EditName("Марка авто", brands[index], 2, 12);
             string plate = EditPlate(plates[index]);
             Console.WriteLine("Доступні види робіт:");
             PrintCategories(true);
@@ -1148,12 +1225,7 @@ namespace AutoService
             while (true)
             {
                 Console.Write($"{prompt} ({minLength}–{maxLength} символів): ");
-                string text = Console.ReadLine();
-
-                if (text != null)
-                {
-                    text = text.Trim();
-                }
+                string text = Normalize(Console.ReadLine());
 
                 if (string.IsNullOrEmpty(text))
                 {
@@ -1226,12 +1298,7 @@ namespace AutoService
             while (true)
             {
                 Console.Write(prompt);
-                string text = Console.ReadLine();
-
-                if (text != null)
-                {
-                    text = text.Trim().ToLower();
-                }
+                string text = Normalize(Console.ReadLine()).ToLower();
 
                 if (IsValidStatus(text))
                 {
