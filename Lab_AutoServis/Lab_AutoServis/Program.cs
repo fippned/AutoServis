@@ -127,7 +127,7 @@ namespace AutoService
             }
 
             // Спершу збираємо всі значення в локальні змінні...
-            string brand = ReadName("Марка авто", 2, 12);
+            string brand = ReadName("Марка авто", 2, 50);
             string plate = ReadPlate("Держномер");
             Console.WriteLine("Доступні види робіт:");
             PrintCategories(true);
@@ -219,7 +219,7 @@ namespace AutoService
                     Console.WriteLine($"{"Код",4}  {"Назва",-16}Стан");
                 }
                 string state = catActive[i] ? "активний" : "вимкнений";
-                Console.WriteLine($"{catIds[i],4}  {catNames[i],-16}{state}");
+                Console.WriteLine($"{catIds[i],4}  {Fit(catNames[i], 16)}{state}");
                 shown++;
             }
 
@@ -238,7 +238,7 @@ namespace AutoService
                 return;
             }
 
-            string name = ReadName("Назва виду робіт", 2, 12);
+            string name = ReadName("Назва виду робіт", 2, 30);
 
             if (CategoryIndexByName(name) != -1)
             {
@@ -430,7 +430,7 @@ namespace AutoService
                 double rowTotal = 0;   // оголошено ВСЕРЕДИНІ зовнішнього циклу: для кожного рядка з нуля
 
                 string mark = catActive[r] ? " " : "*";
-                Console.Write($"{mark}{catNames[r],-12}");
+                Console.Write($"{mark}{Fit(catNames[r], 12)}");
 
                 for (int c = 0; c < cols; c++)
                 {
@@ -486,10 +486,10 @@ namespace AutoService
             Console.WriteLine($"{"№",4} {"Марка",-13}{"Держномер",-11}{"Вид робіт",-16}{"Дата",11}{"Роботи",11}{"Запчастини",11} {"Статус",-10}");
         }
 
-        // Виводить один рядок таблиці — замовлення з індексом i
+        // Виводить один рядок таблиці — замовлення з індексом i; довгі марка й вид обрізаються через Fit
         static void PrintRequestRow(int i)
         {
-            Console.WriteLine($"{ids[i],4} {brands[i],-13}{plates[i],-11}{CategoryName(workIds[i]),-16}{dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
+            Console.WriteLine($"{ids[i],4} {Fit(brands[i], 12)} {plates[i],-11}{Fit(CategoryName(workIds[i]), 15)} {dates[i],11:dd.MM.yyyy}{labor[i],11:F2}{parts[i],11:F2} {statuses[i],-10}");
         }
 
         // Виводить усі замовлення таблицею й кількість записів
@@ -596,7 +596,7 @@ namespace AutoService
             for (int k = 0; k < catCount; k++)
             {
                 double total = CalculateMonthTotal(workIds, dates, labor, parts, count, catIds[k], today.Year, today.Month);
-                Console.WriteLine($"  {catNames[k],-15}{total,12:F2} грн");
+                Console.WriteLine($"  {Fit(catNames[k], 15)}{total,12:F2} грн");
                 all += total;
             }
             Console.WriteLine($"  {"разом",-15}{all,12:F2} грн");
@@ -792,6 +792,18 @@ namespace AutoService
             }
         }
 
+        // Робить значення рівно width символів: коротке доповнює пробілами,
+        // довге обрізає й ставить «…» (один символ) на останню позицію.
+        static string Fit(string value, int width)
+        {
+            if (value.Length <= width)   // перевірка обов'язкова: Substring довшого за рядок кидає виняток
+            {
+                return value.PadRight(width);
+            }
+
+            return value.Substring(0, width - 1) + "…";
+        }
+
         // Читає рядок для зміни поля. Порожній Enter означає «залишити як було» — повертає null.
         static string ReadOptional(string prompt)
         {
@@ -964,7 +976,7 @@ namespace AutoService
             Console.WriteLine("Поточні значення — у квадратних дужках. Порожній Enter лишає поле без змін.");
 
             // Спершу збираємо нові значення в локальні змінні...
-            string brand = EditName("Марка авто", brands[index], 2, 12);
+            string brand = EditName("Марка авто", brands[index], 2, 50);
             string plate = EditPlate(plates[index]);
             Console.WriteLine("Доступні види робіт:");
             PrintCategories(true);
@@ -1125,7 +1137,7 @@ namespace AutoService
             Console.WriteLine($"Сума по видах робіт за {today:MM.yyyy} (роботи + запчастини):");
             for (int k = 0; k < monthTotals.Length; k++)
             {
-                Console.WriteLine($"  {catNames[k],-15}{monthTotals[k],12:F2} грн");
+                Console.WriteLine($"  {Fit(catNames[k], 15)}{monthTotals[k],12:F2} грн");
                 all += monthTotals[k];
             }
             Console.WriteLine($"  {"разом",-15}{all,12:F2} грн");
