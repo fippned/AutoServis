@@ -36,6 +36,21 @@ namespace AutoService
         // Короткі назви місяців для шапки зведеної таблиці (індекс = номер місяця − 1)
         static readonly string[] MonthNames = { "Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру" };
 
+        // Сутність «Користувач»: паралельні масиви під кожне поле, як і в довідника.
+        // Відбиток пароля — число, самого пароля ніде немає.
+        const int UserCapacity = 20;
+        const string RoleAdmin = "адміністратор";
+        const string RoleUser = "користувач";
+        static int[] userIds = new int[UserCapacity];            // код користувача
+        static string[] logins = new string[UserCapacity];       // логін (унікальний без урахування регістру)
+        static int[] hashes = new int[UserCapacity];             // відбиток пароля
+        static string[] fullNames = new string[UserCapacity];    // прізвище та ім'я
+        static string[] roles = new string[UserCapacity];        // роль: адміністратор або користувач
+        static bool[] userActive = new bool[UserCapacity];       // чи може входити
+        static int userCount = 0;                                // скільки користувачів
+        static int nextUserId = 1;                               // код наступного
+        static int currentUser = -1;                             // індекс того, хто увійшов; -1 — ніхто
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -43,9 +58,18 @@ namespace AutoService
             int count = 0;   // скільки комірок зайнято
             int nextId = 1;  // номер, який отримає наступне замовлення
 
+            EnsureFirstAdmin();   // порожнє сховище користувачів — створюємо першого адміністратора
+
             bool running = true;
             while (running)
             {
+                // Доки ніхто не увійшов, доступний лише екран входу
+                if (currentUser == -1)
+                {
+                    running = StartScreen();
+                    continue;
+                }
+
                 ShowMenu(count);
                 string choice = Console.ReadLine();
                 Console.WriteLine();
@@ -63,6 +87,7 @@ namespace AutoService
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
                     case "14": CharExperiment(); Pause(); break;
+                    case "15": Logout(); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -75,6 +100,7 @@ namespace AutoService
         static void ShowMenu(int count)
         {
             Console.WriteLine("=== Автосервіс ===");
+            Console.WriteLine($"Користувач: {fullNames[currentUser]} ({roles[currentUser]})");
             Console.WriteLine($"Записів: {count} з {Capacity}");
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
@@ -89,6 +115,7 @@ namespace AutoService
             Console.WriteLine("11 — заповнити тестовими даними");
             Console.WriteLine("12 — підсумки");
             Console.WriteLine("14 — дослід із кодами символів");
+            Console.WriteLine("15 — вийти з облікового запису");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -151,6 +178,200 @@ namespace AutoService
         {
             string text = ReadText("Рядок для дослідження", 1, 40);
             ShowCharCodes(text);
+        }
+
+        // Відбиток пароля: число, пораховане з кодів символів. Множення на 31 робить результат
+        // залежним від порядку символів, тому «ab» і «ba» дають різні відбитки.
+        // unchecked: при переповненні int число «обертається» замість винятку — для відбитка це нормально.
+        // Це навчальний принцип, а не справжній захист.
+        static int PasswordHash(string password)
+        {
+            int hash = 7;
+
+            for (int i = 0; i < password.Length; i++)
+            {
+                hash = unchecked(hash * 31 + (int)password[i]);
+            }
+
+            return hash;
+        }
+
+        // Читає пароль, не показуючи символів: на екрані зірочки.
+        // Backspace стирає останній символ і його зірочку.
+        static string ReadPassword(string prompt)
+        {
+            Console.Write(prompt);
+            string password = "";
+
+            while (true)
+            {
+                ConsoleKeyInfo key = Console.ReadKey(true);   // true — не друкувати натиснуту клавішу
+
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    return password;
+                }
+
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (password.Length > 0)
+                    {
+                        password = password.Substring(0, password.Length - 1);
+                        Console.Write("\b \b");   // крок назад, пробіл поверх зірочки, ще крок назад
+                    }
+                    continue;
+                }
+
+                if (char.IsControl(key.KeyChar))
+                {
+                    continue;   // Tab, Esc та інші службові клавіші в пароль не потрапляють
+                }
+
+                password += key.KeyChar;
+                Console.Write("*");
+            }
+        }
+
+        // Шукає користувача за логіном без урахування регістру. Повертає індекс або -1
+        static int FindUserByLogin(string login)
+        {
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        // Додає користувача в масиви. Єдине місце, де заповнюються всі шість полів
+        static void StoreUser(string login, string password, string fullName, string role)
+        {
+            userIds[userCount] = nextUserId;
+            logins[userCount] = login;
+            hashes[userCount] = PasswordHash(password);   // зберігаємо відбиток, не пароль
+            fullNames[userCount] = fullName;
+            roles[userCount] = role;
+            userActive[userCount] = true;
+
+            userCount++;
+            nextUserId++;
+        }
+
+        // Якщо користувачів немає — створює адміністратора з початковим паролем.
+        // Без цього в порожній програмі неможливо було б увійти.
+        static void EnsureFirstAdmin()
+        {
+            if (userCount > 0)
+            {
+                return;
+            }
+
+            StoreUser("admin", "admin1234", "Адміністратор", RoleAdmin);
+            Console.WriteLine("Створено першого адміністратора: логін admin, пароль admin1234.");
+            Console.WriteLine();
+        }
+
+        // Реєстрація: унікальний логін, пароль від чотирьох символів, роль завжди «користувач»
+        static bool Register()
+        {
+            if (userCount == UserCapacity)
+            {
+                Console.WriteLine("Більше користувачів додати не можна.");
+                return false;
+            }
+
+            string login = ReadText("Логін", 3, 20);
+
+            if (!OnlyLettersAndDigits(login))
+            {
+                Console.WriteLine("Логін може містити лише літери й цифри.");
+                return false;
+            }
+            if (FindUserByLogin(login) != -1)
+            {
+                Console.WriteLine("Такий логін уже зайнятий.");
+                return false;
+            }
+
+            string password = ReadPassword("Пароль: ");
+
+            if (password.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий (щонайменше 4 символи).");
+                return false;
+            }
+
+            string fullName = ReadName("Прізвище та ім'я", 2, 40);
+
+            // Роль не запитуємо: інакше кожен зробив би себе адміністратором
+            StoreUser(login, password, fullName, RoleUser);
+
+            Console.WriteLine($"Користувача {login} створено.");
+            return true;
+        }
+
+        // Вхід: повертає індекс користувача або -1. Одне повідомлення на обидві помилки,
+        // щоб сторонній не міг дізнатися, які логіни існують.
+        static int Login()
+        {
+            string login = ReadText("Логін", 1, 20);
+            string password = ReadPassword("Пароль: ");
+            int hash = PasswordHash(password);
+
+            int index = FindUserByLogin(login);
+
+            if (index != -1 && hashes[index] == hash && userActive[index])
+            {
+                return index;
+            }
+
+            Console.WriteLine("Неправильний логін або пароль.");
+            return -1;
+        }
+
+        // Екран до входу. Повертає false, якщо вибрано вихід з програми
+        static bool StartScreen()
+        {
+            Console.WriteLine("=== Автосервіс: вхід ===");
+            Console.WriteLine("1 — увійти");
+            Console.WriteLine("2 — зареєструватися");
+            Console.WriteLine("0 — вийти з програми");
+            Console.Write("Ваш вибір: ");
+            string choice = Console.ReadLine();
+            Console.WriteLine();
+
+            switch (choice)
+            {
+                case "1":
+                    int index = Login();
+                    if (index != -1)
+                    {
+                        currentUser = index;
+                        Console.WriteLine($"Вітаємо, {fullNames[index]} ({roles[index]}).");
+                    }
+                    Pause();
+                    return true;
+                case "2":
+                    Register();
+                    Pause();
+                    return true;
+                case "0":
+                    return false;
+                default:
+                    ShowUnknownChoice();
+                    Pause();
+                    return true;
+            }
+        }
+
+        // Вихід з облікового запису: повертає програму на екран входу
+        static void Logout()
+        {
+            currentUser = -1;
+            Console.WriteLine("Ви вийшли з облікового запису.");
         }
 
         // Пауза й очищення екрана після дії
