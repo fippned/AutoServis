@@ -86,6 +86,7 @@ namespace AutoService
                     case "10": ManageCategories(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
+                    case "13": ChangePassword(); Pause(); break;
                     case "14": CharExperiment(); Pause(); break;
                     case "15": Logout(); Pause(); break;
                     case "0": running = false; break;
@@ -96,24 +97,37 @@ namespace AutoService
             Console.WriteLine("До побачення.");
         }
 
-        // Виводить головне меню й кількість записів
+        // Виводить головне меню за роллю: користувач бачить перегляд, пошук і звіти,
+        // адміністратор — усе. Це лише зручність: саму заборону перевіряють методи (RequireAdmin).
         static void ShowMenu(int count)
         {
+            bool admin = IsAdmin();
+
             Console.WriteLine("=== Автосервіс ===");
             Console.WriteLine($"Користувач: {fullNames[currentUser]} ({roles[currentUser]})");
             Console.WriteLine($"Записів: {count} з {Capacity}");
             Console.WriteLine("1 — показати всі записи");
-            Console.WriteLine("2 — додати запис");
+            if (admin)
+            {
+                Console.WriteLine("2 — додати запис");
+            }
             Console.WriteLine("3 — знайти за умовою");
-            Console.WriteLine("4 — змінити запис");
-            Console.WriteLine("5 — видалити запис");
+            if (admin)
+            {
+                Console.WriteLine("4 — змінити запис");
+                Console.WriteLine("5 — видалити запис");
+            }
             Console.WriteLine("6 — зведена таблиця");
-            Console.WriteLine("7 — зберегти у файл");
-            Console.WriteLine("8 — завантажити з файлу");
-            Console.WriteLine("9 — експорт у CSV");
-            Console.WriteLine("10 — довідник видів робіт");
-            Console.WriteLine("11 — заповнити тестовими даними");
+            if (admin)
+            {
+                Console.WriteLine("7 — зберегти у файл");
+                Console.WriteLine("8 — завантажити з файлу");
+                Console.WriteLine("9 — експорт у CSV");
+                Console.WriteLine("10 — довідник видів робіт");
+                Console.WriteLine("11 — заповнити тестовими даними");
+            }
             Console.WriteLine("12 — підсумки");
+            Console.WriteLine("13 — змінити пароль");
             Console.WriteLine("14 — дослід із кодами символів");
             Console.WriteLine("15 — вийти з облікового запису");
             Console.WriteLine("0 — вихід");
@@ -123,6 +137,11 @@ namespace AutoService
         // Повідомляє, що пункт ще не реалізовано
         static void ShowNotImplemented()
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             Console.WriteLine("Цей пункт поки не зроблено.");
         }
 
@@ -374,6 +393,73 @@ namespace AutoService
             Console.WriteLine("Ви вийшли з облікового запису.");
         }
 
+        // Чи увійшов адміністратор
+        static bool IsAdmin()
+        {
+            return currentUser != -1 && roles[currentUser] == RoleAdmin;
+        }
+
+        // Перевірка для дій, доступних будь-якому користувачу: потрібен лише вхід.
+        // Повертає false (і пояснює), якщо ніхто не увійшов
+        static bool RequireLogin()
+        {
+            if (currentUser == -1)
+            {
+                Console.WriteLine("Спершу увійдіть.");
+                return false;
+            }
+            return true;
+        }
+
+        // Перевірка для дій адміністратора. Викликається на початку самої дії, тому
+        // заборона діє, навіть якщо пункт меню приховано, але його номер набрано вручну.
+        static bool RequireAdmin()
+        {
+            if (!RequireLogin())
+            {
+                return false;
+            }
+            if (!IsAdmin())
+            {
+                Console.WriteLine("Недостатньо прав: дія доступна лише адміністратору.");
+                return false;
+            }
+            return true;
+        }
+
+        // Зміна пароля: поточний (звіряємо відбиток), потім двічі новий
+        static void ChangePassword()
+        {
+            if (!RequireLogin())
+            {
+                return;
+            }
+
+            string current = ReadPassword("Поточний пароль: ");
+            if (PasswordHash(current) != hashes[currentUser])
+            {
+                Console.WriteLine("Поточний пароль неправильний.");
+                return;
+            }
+
+            string first = ReadPassword("Новий пароль: ");
+            if (first.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий (щонайменше 4 символи).");
+                return;
+            }
+
+            string second = ReadPassword("Повторіть новий пароль: ");
+            if (first != second)
+            {
+                Console.WriteLine("Паролі не збігаються, пароль не змінено.");
+                return;
+            }
+
+            hashes[currentUser] = PasswordHash(first);
+            Console.WriteLine("Пароль змінено.");
+        }
+
         // Пауза й очищення екрана після дії
         static void Pause()
         {
@@ -386,6 +472,11 @@ namespace AutoService
         // номер призначає сама. count і nextId — ref, бо метод їх змінює.
         static void AddRequest(ref int count, ref int nextId)
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             if (count == Capacity)
             {
                 Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
@@ -503,6 +594,11 @@ namespace AutoService
         // Додає вид робіт: назва має бути унікальною, нові види активні.
         static void AddCategory()
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             if (catCount == CatCapacity)
             {
                 Console.WriteLine("Довідник заповнений.");
@@ -529,6 +625,11 @@ namespace AutoService
         // Вимикає вид робіт: рядок лишається, але його не можна вибрати в нових записах
         static void DisableCategory()
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             if (catCount == 0)
             {
                 Console.WriteLine("Довідник порожній.");
@@ -562,6 +663,11 @@ namespace AutoService
         // Підменю довідника
         static void ManageCategories()
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             bool back = false;
             while (!back)
             {
@@ -733,6 +839,11 @@ namespace AutoService
         // Пункт меню 6: питає рік і режим, будує та друкує зведену таблицю
         static void ShowPivot(int count)
         {
+            if (!RequireLogin())
+            {
+                return;
+            }
+
             if (catCount == 0)
             {
                 Console.WriteLine("Довідник порожній, зведену таблицю будувати нема з чого.");
@@ -806,6 +917,11 @@ namespace AutoService
         // Один запис навмисно давній — він не потрапляє в підсумок поточного місяця.
         static void FillSampleData(ref int count, ref int nextId)
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             string[] sampleBrands = { "Toyota", "Skoda", "Renault", "Volkswagen", "Honda", "Ford", "Opel" };
             string[] samplePlates = { "AA1234BB", "KA5678CK", "BC2041AH", "AE9090KM", "CE3377AA", "BH1100EO", "AM7410TT" };
             int[] sampleWorkIds = { 2, 3, 4, 5, 1, 3, 6 };
@@ -876,6 +992,11 @@ namespace AutoService
         // Виводить таблицю замовлень, а під нею — підсумок за місяць
         static void ShowRequests(int count)
         {
+            if (!RequireLogin())
+            {
+                return;
+            }
+
             PrintRequests(count);
 
             if (count > 0)
@@ -903,6 +1024,11 @@ namespace AutoService
         // Меню пошуку: вибір умови й виклик відповідного методу
         static void FindRequests(int count)
         {
+            if (!RequireLogin())
+            {
+                return;
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє.");
@@ -1291,6 +1417,11 @@ namespace AutoService
         // Змінює замовлення за номером. Номер не редагується.
         static void EditRequest(int count)
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє.");
@@ -1345,6 +1476,11 @@ namespace AutoService
         // тому основний код лишається без вкладених if.
         static void DeleteRequest(ref int count)
         {
+            if (!RequireAdmin())
+            {
+                return;   // захист у самому методі, а не лише в меню
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє.");
@@ -1449,6 +1585,11 @@ namespace AutoService
         // Виводить підсумки: кількість, суми по видах робіт за місяць, найбільше й найменше, середнє
         static void PrintSummary(int count)
         {
+            if (!RequireLogin())
+            {
+                return;
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Записів поки немає, підсумків немає.");
