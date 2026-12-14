@@ -62,6 +62,7 @@ namespace AutoService
                     case "10": ManageCategories(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
+                    case "14": CharExperiment(); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -87,6 +88,7 @@ namespace AutoService
             Console.WriteLine("10 — довідник видів робіт");
             Console.WriteLine("11 — заповнити тестовими даними");
             Console.WriteLine("12 — підсумки");
+            Console.WriteLine("14 — дослід із кодами символів");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -101,6 +103,54 @@ namespace AutoService
         static void ShowUnknownChoice()
         {
             Console.WriteLine("Немає такого пункту. Спробуйте ще раз.");
+        }
+
+        // Виводить таблицю: символ, його код Unicode, скільки байтів займає в UTF-8,
+        // і підсумок у символах та байтах. Один символ — не завжди один char: емодзі лежить
+        // у рядку C# як два char (сурогатна пара), але це один символ з кодом понад 65535.
+        static void ShowCharCodes(string text)
+        {
+            Console.WriteLine($"{"Символ",-9}{"Код",8}{"U+",8}{"Байтів",8}");
+
+            int symbols = 0;
+            int totalBytes = 0;
+            int i = 0;
+
+            while (i < text.Length)
+            {
+                string symbol;
+                int code;
+
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    symbol = text.Substring(i, 2);          // пара char — один символ
+                    code = char.ConvertToUtf32(text, i);    // кодова позиція Unicode
+                    i += 2;
+                }
+                else
+                {
+                    symbol = text.Substring(i, 1);
+                    code = (int)text[i];                    // char — це і є число
+                    i++;
+                }
+
+                // Байти рахуємо для цілого символу: окрема половина пари дала б хибний результат
+                int bytes = Encoding.UTF8.GetByteCount(symbol);
+                string shown = symbol == " " ? "(пробіл)" : symbol;
+
+                Console.WriteLine($"{shown,-9}{code,8}{code.ToString("X4"),8}{bytes,8}");
+                symbols++;
+                totalBytes += bytes;
+            }
+
+            Console.WriteLine($"\nСимволів: {symbols}; елементів char (Length): {text.Length}; байтів у UTF-8: {totalBytes}.");
+        }
+
+        // Пункт меню 14: питає рядок і показує його коди та розмір
+        static void CharExperiment()
+        {
+            string text = ReadText("Рядок для дослідження", 1, 40);
+            ShowCharCodes(text);
         }
 
         // Пауза й очищення екрана після дії
