@@ -55,6 +55,8 @@ namespace AutoService
         // Назви файлів даних. Кожна сутність — окремий файл, один запис — один рядок,
         // поля розділені крапкою з комою (у наших даних її бути не може: назви проходять перевірку за змістом).
         const string RecordsFile = "records.txt";
+        const string CategoriesFile = "categories.txt";
+        const string UsersFile = "users.txt";
 
         static void Main(string[] args)
         {
@@ -64,7 +66,7 @@ namespace AutoService
             int nextId = 1;  // номер, який отримає наступне замовлення
 
             PrintDataPaths();
-            LoadRecords(ref count, ref nextId);   // автозавантаження при запуску
+            LoadEverything(ref count, ref nextId);   // автозавантаження при запуску: довідник, користувачі, записи
 
             EnsureFirstAdmin();   // порожнє сховище користувачів — створюємо першого адміністратора
 
@@ -480,6 +482,8 @@ namespace AutoService
         static void PrintDataPaths()
         {
             Console.WriteLine("Файли даних:");
+            Console.WriteLine("  " + PathTo(CategoriesFile));
+            Console.WriteLine("  " + PathTo(UsersFile));
             Console.WriteLine("  " + PathTo(RecordsFile));
             Console.WriteLine();
         }
@@ -600,6 +604,7 @@ namespace AutoService
                     || parts[1].Trim().Length == 0
                     || parts[2].Trim().Length == 0
                     || !int.TryParse(parts[3], out workId)
+                    || CategoryIndex(workId) == -1   // код має бути в довіднику, тому довідник завантажуємо першим
                     || !DateTime.TryParseExact(parts[4], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
                     || !double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out laborCost) || laborCost < 0
                     || !double.TryParse(parts[6], NumberStyles.Float, CultureInfo.InvariantCulture, out partsCost) || partsCost < 0
@@ -630,6 +635,178 @@ namespace AutoService
             return true;
         }
 
+        // Довідник: id;назва;1/0 (активний). Назва без «;» — її перевіряє ReadName
+        static bool SaveCategories()
+        {
+            string[] lines = new string[catCount];
+
+            for (int i = 0; i < catCount; i++)
+            {
+                lines[i] = catIds[i] + ";" + catNames[i] + ";" + (catActive[i] ? "1" : "0");
+            }
+
+            return WriteLinesSafe(CategoriesFile, lines);
+        }
+
+        static bool LoadCategories()
+        {
+            string[] lines = ReadLinesSafe(CategoriesFile);
+            if (lines == null)
+            {
+                return false;
+            }
+
+            catCount = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+                if (catCount == CatCapacity)
+                {
+                    Console.WriteLine("У файлі більше видів, ніж вміщає довідник; решту пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                int id;
+
+                if (parts.Length != 3 || !int.TryParse(parts[0], out id) || id < 1
+                    || parts[1].Trim().Length == 0
+                    || (parts[2] != "0" && parts[2] != "1"))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                catIds[catCount] = id;
+                catNames[catCount] = parts[1].Trim();
+                catActive[catCount] = parts[2] == "1";
+                catCount++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextCatId = maxId + 1;
+            PrintLoaded(CategoriesFile, catCount, skipped);
+            return true;
+        }
+
+        // Користувачі: id;логін;відбиток;прізвище та ім'я;роль;1/0. Зберігається відбиток, а не пароль
+        static bool SaveUsers()
+        {
+            string[] lines = new string[userCount];
+
+            for (int i = 0; i < userCount; i++)
+            {
+                lines[i] = userIds[i] + ";" + logins[i] + ";" + hashes[i].ToString(CultureInfo.InvariantCulture) + ";"
+                         + fullNames[i] + ";" + roles[i] + ";" + (userActive[i] ? "1" : "0");
+            }
+
+            return WriteLinesSafe(UsersFile, lines);
+        }
+
+        static bool LoadUsers()
+        {
+            string[] lines = ReadLinesSafe(UsersFile);
+            if (lines == null)
+            {
+                return false;
+            }
+
+            userCount = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+                if (userCount == UserCapacity)
+                {
+                    Console.WriteLine("У файлі більше користувачів, ніж вміщає сховище; решту пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                int id;
+                int hash;
+
+                if (parts.Length != 6 || !int.TryParse(parts[0], out id) || id < 1
+                    || parts[1].Length == 0 || !OnlyLettersAndDigits(parts[1])
+                    || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash)
+                    || parts[3].Trim().Length == 0
+                    || (parts[4] != RoleAdmin && parts[4] != RoleUser)
+                    || (parts[5] != "0" && parts[5] != "1"))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                userIds[userCount] = id;
+                logins[userCount] = parts[1];
+                hashes[userCount] = hash;
+                fullNames[userCount] = parts[3].Trim();
+                roles[userCount] = parts[4];
+                userActive[userCount] = parts[5] == "1";
+                userCount++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextUserId = maxId + 1;
+            PrintLoaded(UsersFile, userCount, skipped);
+            return true;
+        }
+
+        // Зберігає все: довідник, користувачів, записи. Кожен файл зберігається незалежно,
+        // тому збій одного не заважає решті; true — якщо вдалося все.
+        static bool SaveEverything(int count)
+        {
+            bool ok = SaveCategories();
+            ok = SaveUsers() && ok;       // && ok після виклику: SaveUsers виконується завжди
+            ok = SaveRecords(count) && ok;
+            return ok;
+        }
+
+        // Завантажує все в правильному порядку: спершу довідник (записам потрібні його коди),
+        // потім користувачі, потім записи. Той, хто увійшов, лишається в системі, якщо є у файлі.
+        static void LoadEverything(ref int count, ref int nextId)
+        {
+            string who = currentUser == -1 ? null : logins[currentUser];
+
+            LoadCategories();
+            LoadUsers();
+            LoadRecords(ref count, ref nextId);
+
+            if (who != null)
+            {
+                currentUser = FindUserByLogin(who);   // індекси після завантаження могли змінитися
+                if (currentUser != -1 && !userActive[currentUser])
+                {
+                    currentUser = -1;
+                }
+                if (currentUser == -1)
+                {
+                    Console.WriteLine("Вашого облікового запису в завантажених даних немає — потрібно увійти знову.");
+                }
+            }
+
+            EnsureFirstAdmin();   // якщо користувачів не лишилось — програма створить адміністратора
+        }
+
         // Пункт меню 7. Доступний лише адміністратору (перевірка в самому методі)
         static void MenuSave(int count)
         {
@@ -638,7 +815,7 @@ namespace AutoService
                 return;
             }
 
-            SaveRecords(count);
+            SaveEverything(count);
         }
 
         // Пункт меню 8. Доступний лише адміністратору
@@ -649,7 +826,7 @@ namespace AutoService
                 return;
             }
 
-            LoadRecords(ref count, ref nextId);
+            LoadEverything(ref count, ref nextId);
         }
 
         // Пауза й очищення екрана після дії
