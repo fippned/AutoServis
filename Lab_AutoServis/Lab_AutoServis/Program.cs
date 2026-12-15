@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace AutoService
@@ -51,12 +52,19 @@ namespace AutoService
         static int nextUserId = 1;                               // код наступного
         static int currentUser = -1;                             // індекс того, хто увійшов; -1 — ніхто
 
+        // Назви файлів даних. Кожна сутність — окремий файл, один запис — один рядок,
+        // поля розділені крапкою з комою (у наших даних її бути не може: назви проходять перевірку за змістом).
+        const string RecordsFile = "records.txt";
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
 
             int count = 0;   // скільки комірок зайнято
             int nextId = 1;  // номер, який отримає наступне замовлення
+
+            PrintDataPaths();
+            LoadRecords(ref count, ref nextId);   // автозавантаження при запуску
 
             EnsureFirstAdmin();   // порожнє сховище користувачів — створюємо першого адміністратора
 
@@ -82,7 +90,9 @@ namespace AutoService
                     case "4": EditRequest(count); Pause(); break;
                     case "5": DeleteRequest(ref count); Pause(); break;
                     case "6": ShowPivot(count); Pause(); break;
-                    case "7": case "8": case "9": ShowNotImplemented(); Pause(); break;
+                    case "7": MenuSave(count); Pause(); break;
+                    case "8": MenuLoad(ref count, ref nextId); Pause(); break;
+                    case "9": ShowNotImplemented(); Pause(); break;
                     case "10": ManageCategories(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
@@ -458,6 +468,188 @@ namespace AutoService
 
             hashes[currentUser] = PasswordHash(first);
             Console.WriteLine("Пароль змінено.");
+        }
+
+        // Повний шлях до файлу даних: у папці програми (bin\\Debug\\...), а не «поруч із кодом»
+        static string PathTo(string name)
+        {
+            return Path.Combine(AppContext.BaseDirectory, name);   // Combine сам ставить правильний роздільник
+        }
+
+        // Показує, куди підуть файли, щоб не шукати їх навмання
+        static void PrintDataPaths()
+        {
+            Console.WriteLine("Файли даних:");
+            Console.WriteLine("  " + PathTo(RecordsFile));
+            Console.WriteLine();
+        }
+
+        // Записує масив рядків у файл. WriteAllLines мовчки затирає старий вміст — для «зберегти» це й потрібно.
+        // Файл може бути зайнятий іншою програмою або папка — лише для читання: програма скаже про це й житиме далі.
+        static bool WriteLinesSafe(string name, string[] lines)
+        {
+            try
+            {
+                File.WriteAllLines(PathTo(name), lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено рядків: {lines.Length} ({name}).");
+                return true;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося зберегти {name}: {e.Message}");
+                return false;
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Console.WriteLine($"Не вдалося зберегти {name}: {e.Message}");
+                return false;
+            }
+        }
+
+        // Читає всі рядки файлу. null — файлу немає або його не вдалося прочитати
+        static string[] ReadLinesSafe(string name)
+        {
+            string path = PathTo(name);
+
+            if (!File.Exists(path))
+            {
+                // Перший запуск — файлу ще немає, і це не помилка
+                Console.WriteLine($"Файл {name} не знайдено, дані лишаються без змін (на першому запуску — порожнє сховище).");
+                return null;
+            }
+
+            try
+            {
+                return File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося прочитати {name}: {e.Message}");
+                return null;
+            }
+        }
+
+        // Звіт про завантаження: скільки прийнято і скільки рядків було пошкоджено
+        static void PrintLoaded(string name, int loaded, int skipped)
+        {
+            Console.WriteLine($"Завантажено: {loaded} ({name}).");
+            if (skipped > 0)
+            {
+                Console.WriteLine($"Пропущено пошкоджених рядків: {skipped}.");
+            }
+        }
+
+        // Зберігає записи: один рядок на запис. Масив рядків — розміром count, а не Capacity,
+        // інакше у файл потрапила б сотня порожніх рядків.
+        static bool SaveRecords(int count)
+        {
+            string[] lines = new string[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i] = ids[i] + ";" + brands[i] + ";" + plates[i] + ";" + workIds[i] + ";"
+                         + dates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) + ";"      // дата — з явним форматом
+                         + labor[i].ToString(CultureInfo.InvariantCulture) + ";"                   // дробове — з крапкою
+                         + parts[i].ToString(CultureInfo.InvariantCulture) + ";"
+                         + statuses[i];
+            }
+
+            return WriteLinesSafe(RecordsFile, lines);
+        }
+
+        // Завантажує записи. count обнуляємо перед циклом, інакше записи додалися б до наявних і подвоїлися.
+        static bool LoadRecords(ref int count, ref int nextId)
+        {
+            string[] lines = ReadLinesSafe(RecordsFile);
+            if (lines == null)
+            {
+                return false;
+            }
+
+            count = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;   // порожній рядок (зазвичай останній) — не запис
+                }
+                if (count == Capacity)
+                {
+                    Console.WriteLine("У файлі більше записів, ніж вміщає сховище; решту пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 8)
+                {
+                    skipped++;   // неповний або зайвий рядок
+                    continue;
+                }
+
+                int id;
+                int workId;
+                DateTime date;
+                double laborCost;
+                double partsCost;
+
+                // TryParse замість Parse: один зіпсований рядок не має обвалити завантаження решти
+                if (!int.TryParse(parts[0], out id) || id < 1
+                    || parts[1].Trim().Length == 0
+                    || parts[2].Trim().Length == 0
+                    || !int.TryParse(parts[3], out workId)
+                    || !DateTime.TryParseExact(parts[4], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+                    || !double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out laborCost) || laborCost < 0
+                    || !double.TryParse(parts[6], NumberStyles.Float, CultureInfo.InvariantCulture, out partsCost) || partsCost < 0
+                    || !IsValidStatus(parts[7]))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                ids[count] = id;
+                brands[count] = parts[1].Trim();
+                plates[count] = parts[2].Trim();
+                workIds[count] = workId;
+                dates[count] = date;
+                labor[count] = laborCost;
+                parts[count] = partsCost;
+                statuses[count] = parts[7];
+                count++;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+            }
+
+            nextId = maxId + 1;   // нові записи продовжують нумерацію
+            PrintLoaded(RecordsFile, count, skipped);
+            return true;
+        }
+
+        // Пункт меню 7. Доступний лише адміністратору (перевірка в самому методі)
+        static void MenuSave(int count)
+        {
+            if (!RequireAdmin())
+            {
+                return;
+            }
+
+            SaveRecords(count);
+        }
+
+        // Пункт меню 8. Доступний лише адміністратору
+        static void MenuLoad(ref int count, ref int nextId)
+        {
+            if (!RequireAdmin())
+            {
+                return;
+            }
+
+            LoadRecords(ref count, ref nextId);
         }
 
         // Пауза й очищення екрана після дії
