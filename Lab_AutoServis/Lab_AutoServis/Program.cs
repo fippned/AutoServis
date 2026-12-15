@@ -58,6 +58,9 @@ namespace AutoService
         const string CategoriesFile = "categories.txt";
         const string UsersFile = "users.txt";
 
+        // Ознака «є незбережені зміни»: її ставлять усі методи, що правлять дані, а збереження й завантаження скидають
+        static bool unsaved = false;
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -76,7 +79,10 @@ namespace AutoService
                 // Доки ніхто не увійшов, доступний лише екран входу
                 if (currentUser == -1)
                 {
-                    running = StartScreen();
+                    if (!StartScreen() && ConfirmExit(count))
+                    {
+                        running = false;
+                    }
                     continue;
                 }
 
@@ -101,7 +107,7 @@ namespace AutoService
                     case "13": ChangePassword(); Pause(); break;
                     case "14": CharExperiment(); Pause(); break;
                     case "15": Logout(); Pause(); break;
-                    case "0": running = false; break;
+                    case "0": if (ConfirmExit(count)) { running = false; } break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
             }
@@ -118,6 +124,10 @@ namespace AutoService
             Console.WriteLine("=== Автосервіс ===");
             Console.WriteLine($"Користувач: {fullNames[currentUser]} ({roles[currentUser]})");
             Console.WriteLine($"Записів: {count} з {Capacity}");
+            if (unsaved)
+            {
+                Console.WriteLine("Є незбережені зміни (пункт 7 — зберегти).");
+            }
             Console.WriteLine("1 — показати всі записи");
             if (admin)
             {
@@ -289,6 +299,7 @@ namespace AutoService
 
             userCount++;
             nextUserId++;
+            unsaved = true;
         }
 
         // Якщо користувачів немає — створює адміністратора з початковим паролем.
@@ -469,6 +480,7 @@ namespace AutoService
             }
 
             hashes[currentUser] = PasswordHash(first);
+            unsaved = true;
             Console.WriteLine("Пароль змінено.");
         }
 
@@ -586,8 +598,8 @@ namespace AutoService
                     break;
                 }
 
-                string[] parts = lines[i].Split(';');
-                if (parts.Length != 8)
+                string[] fields = lines[i].Split(';');
+                if (fields.Length != 8)
                 {
                     skipped++;   // неповний або зайвий рядок
                     continue;
@@ -600,28 +612,28 @@ namespace AutoService
                 double partsCost;
 
                 // TryParse замість Parse: один зіпсований рядок не має обвалити завантаження решти
-                if (!int.TryParse(parts[0], out id) || id < 1
-                    || parts[1].Trim().Length == 0
-                    || parts[2].Trim().Length == 0
-                    || !int.TryParse(parts[3], out workId)
+                if (!int.TryParse(fields[0], out id) || id < 1
+                    || fields[1].Trim().Length == 0
+                    || fields[2].Trim().Length == 0
+                    || !int.TryParse(fields[3], out workId)
                     || CategoryIndex(workId) == -1   // код має бути в довіднику, тому довідник завантажуємо першим
-                    || !DateTime.TryParseExact(parts[4], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
-                    || !double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out laborCost) || laborCost < 0
-                    || !double.TryParse(parts[6], NumberStyles.Float, CultureInfo.InvariantCulture, out partsCost) || partsCost < 0
-                    || !IsValidStatus(parts[7]))
+                    || !DateTime.TryParseExact(fields[4], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+                    || !double.TryParse(fields[5], NumberStyles.Float, CultureInfo.InvariantCulture, out laborCost) || laborCost < 0
+                    || !double.TryParse(fields[6], NumberStyles.Float, CultureInfo.InvariantCulture, out partsCost) || partsCost < 0
+                    || !IsValidStatus(fields[7]))
                 {
                     skipped++;
                     continue;
                 }
 
                 ids[count] = id;
-                brands[count] = parts[1].Trim();
-                plates[count] = parts[2].Trim();
+                brands[count] = fields[1].Trim();
+                plates[count] = fields[2].Trim();
                 workIds[count] = workId;
                 dates[count] = date;
                 labor[count] = laborCost;
                 parts[count] = partsCost;
-                statuses[count] = parts[7];
+                statuses[count] = fields[7];
                 count++;
 
                 if (id > maxId)
@@ -672,20 +684,20 @@ namespace AutoService
                     break;
                 }
 
-                string[] parts = lines[i].Split(';');
+                string[] fields = lines[i].Split(';');
                 int id;
 
-                if (parts.Length != 3 || !int.TryParse(parts[0], out id) || id < 1
-                    || parts[1].Trim().Length == 0
-                    || (parts[2] != "0" && parts[2] != "1"))
+                if (fields.Length != 3 || !int.TryParse(fields[0], out id) || id < 1
+                    || fields[1].Trim().Length == 0
+                    || (fields[2] != "0" && fields[2] != "1"))
                 {
                     skipped++;
                     continue;
                 }
 
                 catIds[catCount] = id;
-                catNames[catCount] = parts[1].Trim();
-                catActive[catCount] = parts[2] == "1";
+                catNames[catCount] = fields[1].Trim();
+                catActive[catCount] = fields[2] == "1";
                 catCount++;
 
                 if (id > maxId)
@@ -737,27 +749,27 @@ namespace AutoService
                     break;
                 }
 
-                string[] parts = lines[i].Split(';');
+                string[] fields = lines[i].Split(';');
                 int id;
                 int hash;
 
-                if (parts.Length != 6 || !int.TryParse(parts[0], out id) || id < 1
-                    || parts[1].Length == 0 || !OnlyLettersAndDigits(parts[1])
-                    || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash)
-                    || parts[3].Trim().Length == 0
-                    || (parts[4] != RoleAdmin && parts[4] != RoleUser)
-                    || (parts[5] != "0" && parts[5] != "1"))
+                if (fields.Length != 6 || !int.TryParse(fields[0], out id) || id < 1
+                    || fields[1].Length == 0 || !OnlyLettersAndDigits(fields[1])
+                    || !int.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash)
+                    || fields[3].Trim().Length == 0
+                    || (fields[4] != RoleAdmin && fields[4] != RoleUser)
+                    || (fields[5] != "0" && fields[5] != "1"))
                 {
                     skipped++;
                     continue;
                 }
 
                 userIds[userCount] = id;
-                logins[userCount] = parts[1];
+                logins[userCount] = fields[1];
                 hashes[userCount] = hash;
-                fullNames[userCount] = parts[3].Trim();
-                roles[userCount] = parts[4];
-                userActive[userCount] = parts[5] == "1";
+                fullNames[userCount] = fields[3].Trim();
+                roles[userCount] = fields[4];
+                userActive[userCount] = fields[5] == "1";
                 userCount++;
 
                 if (id > maxId)
@@ -778,6 +790,10 @@ namespace AutoService
             bool ok = SaveCategories();
             ok = SaveUsers() && ok;       // && ok після виклику: SaveUsers виконується завжди
             ok = SaveRecords(count) && ok;
+            if (ok)
+            {
+                unsaved = false;   // усе записано — незбережених змін немає
+            }
             return ok;
         }
 
@@ -804,6 +820,7 @@ namespace AutoService
                 }
             }
 
+            unsaved = false;   // у пам'яті те саме, що у файлах (адміністратор, якщо створений нижче, знову поставить ознаку)
             EnsureFirstAdmin();   // якщо користувачів не лишилось — програма створить адміністратора
         }
 
@@ -827,6 +844,26 @@ namespace AutoService
             }
 
             LoadEverything(ref count, ref nextId);
+        }
+
+        // Перед виходом: якщо після останнього збереження щось змінювалося — питає, чи зберегти.
+        // Повертає true, якщо можна виходити
+        static bool ConfirmExit(int count)
+        {
+            if (!unsaved)
+            {
+                return true;
+            }
+
+            if (Confirm("Є незбережені зміни. Зберегти перед виходом?"))
+            {
+                if (!SaveEverything(count))
+                {
+                    return Confirm("Не все вдалося зберегти. Вийти все одно?");
+                }
+            }
+
+            return true;
         }
 
         // Пауза й очищення екрана після дії
@@ -880,6 +917,7 @@ namespace AutoService
 
             count++;
             nextId++;
+            unsaved = true;
 
             Console.WriteLine($"Додано замовлення №{ids[count - 1]}.");
         }
@@ -987,6 +1025,7 @@ namespace AutoService
             catActive[catCount] = true;
             catCount++;
             nextCatId++;
+            unsaved = true;
 
             Console.WriteLine($"Додано вид робіт «{name}», код {catIds[catCount - 1]}.");
         }
@@ -1026,6 +1065,7 @@ namespace AutoService
             }
 
             catActive[index] = false;
+            unsaved = true;
             Console.WriteLine("Вид вимкнено. Старі записи його зберігають.");
         }
 
@@ -1321,6 +1361,7 @@ namespace AutoService
                 count++;
                 nextId++;
             }
+            unsaved = true;
 
             Console.WriteLine($"Додано тестових записів: {sampleBrands.Length}. Усього: {count}.");
         }
@@ -1828,6 +1869,8 @@ namespace AutoService
             parts[index] = partsCost;
             statuses[index] = status;
 
+            unsaved = true;
+
             Console.WriteLine($"Замовлення №{id} змінено.");
         }
 
@@ -1888,6 +1931,7 @@ namespace AutoService
 
             // Остання комірка тепер поза count — наступне додавання її перезапише
             count--;
+            unsaved = true;
 
             Console.WriteLine($"Замовлення №{id} видалено. Лишилося записів: {count}.");
         }
