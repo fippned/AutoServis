@@ -935,6 +935,179 @@ namespace AutoService
             Console.WriteLine($"Стало: {Escape(text)}");
         }
 
+        // Перевіряє один рядок CSV. Повертає null, якщо рядок добрий, або причину відкидання.
+        // Усі числа й дата — через TryParse: битий рядок у чужому файлі очікувана річ, а не виняток.
+        static string ValidateCsvRow(string[] fields, out int id, out string brand, out string plate, out int workId,
+                                     out DateTime date, out double laborCost, out double partsCost, out string status)
+        {
+            id = 0; brand = ""; plate = ""; workId = 0; date = DateTime.MinValue; laborCost = 0; partsCost = 0; status = "";
+
+            if (fields.Length != 8)
+            {
+                return $"полів {fields.Length} замість 8";
+            }
+            if (!int.TryParse(fields[0].Trim(), out id) || id < 1)
+            {
+                return $"номер «{fields[0]}» не є додатним числом";
+            }
+
+            brand = Normalize(fields[1]);
+            if (brand.Length < 2 || brand.Length > 50 || !LooksLikeName(brand))
+            {
+                return $"марка «{fields[1]}» не підходить";
+            }
+
+            plate = Normalize(fields[2]).ToUpper();
+            if (plate.Length < 4 || plate.Length > 10 || !OnlyLettersAndDigits(plate))
+            {
+                return $"держномер «{fields[2]}» некоректний";
+            }
+
+            int kind = CategoryIndexByName(Normalize(fields[3]));
+            if (kind == -1)
+            {
+                return $"виду робіт «{fields[3]}» немає в довіднику";
+            }
+            workId = catIds[kind];
+
+            if (!DateTime.TryParseExact(fields[4].Trim(), "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            {
+                return $"дата «{fields[4]}» не існує або записана не як дд.мм.рррр";
+            }
+            if (date < MinDate || date > DateTime.Today)
+            {
+                return $"дата {fields[4]} поза допустимим діапазоном";
+            }
+
+            if (!double.TryParse(fields[5].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out laborCost) || laborCost < 0 || laborCost > 1000000)
+            {
+                return $"вартість робіт «{fields[5]}» не є числом від 0 до 1000000";
+            }
+            if (!double.TryParse(fields[6].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out partsCost) || partsCost < 0 || partsCost > 1000000)
+            {
+                return $"вартість запчастин «{fields[6]}» не є числом від 0 до 1000000";
+            }
+
+            status = Normalize(fields[7]).ToLower();
+            if (!IsValidStatus(status))
+            {
+                return $"статус «{fields[7]}» невідомий";
+            }
+
+            return null;
+        }
+
+        // Друкує звіт про імпорт: скільки прочитано, прийнято, відкинуто, і кожен відкинутий рядок із причиною
+        static void PrintImportReport(int read, int accepted, int rejected, int[] rejectLine, string[] rejectWhy)
+        {
+            Console.WriteLine($"Прочитано рядків: {read}");
+            Console.WriteLine($"Прийнято: {accepted}");
+            Console.WriteLine($"Відкинуто: {rejected}");
+
+            for (int i = 0; i < rejected; i++)
+            {
+                Console.WriteLine($"  рядок {rejectLine[i]}: {rejectWhy[i]}");
+            }
+        }
+
+        // Імпорт із CSV (поки що — додає до наявних записів). Перший рядок-заголовок пропускається,
+        // якщо його перше поле не число. Биті рядки відкидаються зі звітом, а не валять програму.
+        static void ImportCsv(ref int count, ref int nextId)
+        {
+            string path = PathTo(CsvFile);
+            string[] lines;
+
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (FileNotFoundException)
+            {
+                Console.WriteLine($"Файл {CsvFile} не знайдено. Спершу виконайте експорт.");
+                return;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося прочитати файл: {e.Message}");
+                return;
+            }
+
+            int read = 0;
+            int accepted = 0;
+            int rejected = 0;
+            int stored = 0;
+            int[] rejectLine = new int[lines.Length];      // номер рядка у файлі
+            string[] rejectWhy = new string[lines.Length]; // причина
+            bool firstSeen = false;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                string[] fields = lines[i].Split(new string[] { Separator }, StringSplitOptions.None);
+
+                if (!firstSeen)
+                {
+                    firstSeen = true;
+                    int probe;
+                    if (!int.TryParse(fields[0].Trim(), out probe))
+                    {
+                        continue;   // перше поле не число — це заголовок
+                    }
+                }
+
+                read++;
+
+                int id;
+                string brand;
+                string plate;
+                int workId;
+                DateTime date;
+                double laborCost;
+                double partsCost;
+                string status;
+
+                string why = ValidateCsvRow(fields, out id, out brand, out plate, out workId, out date, out laborCost, out partsCost, out status);
+                if (why != null)
+                {
+                    rejectLine[rejected] = i + 1;
+                    rejectWhy[rejected] = why;
+                    rejected++;
+                    continue;
+                }
+
+                accepted++;
+
+                if (count == Capacity)
+                {
+                    continue;   // сховище заповнене — запис лишається поза межами
+                }
+
+                ids[count] = nextId;   // номер із файлу ігноруємо: нові записи отримують власні, щоб не було дублів
+                brands[count] = brand;
+                plates[count] = plate;
+                workIds[count] = workId;
+                dates[count] = date;
+                labor[count] = laborCost;
+                parts[count] = partsCost;
+                statuses[count] = status;
+                count++;
+                nextId++;
+                stored++;
+            }
+
+            PrintImportReport(read, accepted, rejected, rejectLine, rejectWhy);
+            Console.WriteLine($"Додано до сховища: {stored}");
+
+            if (stored > 0)
+            {
+                unsaved = true;
+            }
+        }
+
         // Пункт меню 9: підменю CSV. Лише для адміністратора (перевірка в самому методі)
         static void CsvMenu(ref int count, ref int nextId)
         {
@@ -948,6 +1121,7 @@ namespace AutoService
             {
                 Console.WriteLine("=== CSV ===");
                 Console.WriteLine("1 — експорт у CSV");
+                Console.WriteLine("2 — імпорт із CSV");
                 Console.WriteLine("3 — перевірити Escape");
                 Console.WriteLine("0 — назад");
                 Console.Write("Ваш вибір: ");
@@ -957,6 +1131,7 @@ namespace AutoService
                 switch (choice)
                 {
                     case "1": ExportCsv(count); break;
+                    case "2": ImportCsv(ref count, ref nextId); break;
                     case "3": CheckEscape(); break;
                     case "0": back = true; break;
                     default: ShowUnknownChoice(); break;
