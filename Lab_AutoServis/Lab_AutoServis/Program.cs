@@ -61,6 +61,10 @@ namespace AutoService
         // Ознака «є незбережені зміни»: її ставлять усі методи, що правлять дані, а збереження й завантаження скидають
         static bool unsaved = false;
 
+        // CSV: роздільник винесено в константу — українські Excel і LibreOffice чекають «;», бо кома в них десяткова
+        const string Separator = ";";
+        const string CsvFile = "records.csv";
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -100,7 +104,7 @@ namespace AutoService
                     case "6": ShowPivot(count); Pause(); break;
                     case "7": MenuSave(count); Pause(); break;
                     case "8": MenuLoad(ref count, ref nextId); Pause(); break;
-                    case "9": ShowNotImplemented(); Pause(); break;
+                    case "9": CsvMenu(ref count, ref nextId); Pause(); break;
                     case "10": ManageCategories(); Pause(); break;
                     case "11": FillSampleData(ref count, ref nextId); Pause(); break;
                     case "12": PrintSummary(count); Pause(); break;
@@ -144,7 +148,7 @@ namespace AutoService
             {
                 Console.WriteLine("7 — зберегти у файл");
                 Console.WriteLine("8 — завантажити з файлу");
-                Console.WriteLine("9 — експорт у CSV");
+                Console.WriteLine("9 — експорт та імпорт CSV");
                 Console.WriteLine("10 — довідник видів робіт");
                 Console.WriteLine("11 — заповнити тестовими даними");
             }
@@ -864,6 +868,104 @@ namespace AutoService
             }
 
             return true;
+        }
+
+        // Готує значення для CSV: якщо в ньому є роздільник, лапки або перенесення рядка — бере в лапки.
+        // Порядок важливий: спершу подвоюємо наявні лапки, і лише потім огортаємо все в лапки.
+        static string Escape(string value)
+        {
+            if (value == null)
+            {
+                return "";
+            }
+
+            bool needQuotes = value.Contains(Separator)
+                           || value.Contains("\"")
+                           || value.Contains("\n")
+                           || value.Contains("\r");
+
+            if (!needQuotes)
+            {
+                return value;
+            }
+
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        // Експорт записів у CSV: заголовок, роздільник із константи, дата з явним форматом, дробові з крапкою.
+        // Вид робіт виводимо назвою, а не кодом, щоб файл читався людиною в Excel.
+        static void ExportCsv(int count)
+        {
+            string path = PathTo(CsvFile);
+            string[] lines = new string[count + 1];   // +1 — рядок під заголовок
+
+            lines[0] = string.Join(Separator, "Номер", "Марка", "Держномер", "Вид робіт", "Дата", "Роботи", "Запчастини", "Статус");
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i + 1] = string.Join(Separator,
+                    ids[i].ToString(CultureInfo.InvariantCulture),
+                    Escape(brands[i]),
+                    Escape(plates[i]),
+                    Escape(CategoryName(workIds[i])),
+                    dates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                    labor[i].ToString("F2", CultureInfo.InvariantCulture),
+                    parts[i].ToString("F2", CultureInfo.InvariantCulture),
+                    Escape(statuses[i]));
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Вивантажено записів: {count}");
+                Console.WriteLine($"Файл: {path}");
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося записати: {e.Message}");
+                Console.WriteLine("Можливо, файл відкритий в Excel.");
+            }
+        }
+
+        // Пункт 3 підменю: показує, що Escape робить із введеним текстом (перевірка на роздільнику й лапках)
+        static void CheckEscape()
+        {
+            string text = ReadText("Текст для перевірки", 1, 40);
+            Console.WriteLine($"Було:  {text}");
+            Console.WriteLine($"Стало: {Escape(text)}");
+        }
+
+        // Пункт меню 9: підменю CSV. Лише для адміністратора (перевірка в самому методі)
+        static void CsvMenu(ref int count, ref int nextId)
+        {
+            if (!RequireAdmin())
+            {
+                return;
+            }
+
+            bool back = false;
+            while (!back)
+            {
+                Console.WriteLine("=== CSV ===");
+                Console.WriteLine("1 — експорт у CSV");
+                Console.WriteLine("3 — перевірити Escape");
+                Console.WriteLine("0 — назад");
+                Console.Write("Ваш вибір: ");
+                string choice = Console.ReadLine();
+                Console.WriteLine();
+
+                switch (choice)
+                {
+                    case "1": ExportCsv(count); break;
+                    case "3": CheckEscape(); break;
+                    case "0": back = true; break;
+                    default: ShowUnknownChoice(); break;
+                }
+                if (!back)
+                {
+                    Console.WriteLine();
+                }
+            }
         }
 
         // Пауза й очищення екрана після дії
