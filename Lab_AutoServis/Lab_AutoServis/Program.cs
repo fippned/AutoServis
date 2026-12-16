@@ -914,16 +914,10 @@ namespace AutoService
                     Escape(statuses[i]));
             }
 
-            try
+            if (WriteCsvLines(path, lines))
             {
-                File.WriteAllLines(path, lines, Encoding.UTF8);
                 Console.WriteLine($"Вивантажено записів: {count}");
                 Console.WriteLine($"Файл: {path}");
-            }
-            catch (IOException e)
-            {
-                Console.WriteLine($"Не вдалося записати: {e.Message}");
-                Console.WriteLine("Можливо, файл відкритий в Excel.");
             }
         }
 
@@ -1010,34 +1004,96 @@ namespace AutoService
             }
         }
 
-        // Імпорт із CSV (поки що — додає до наявних записів). Перший рядок-заголовок пропускається,
-        // якщо його перше поле не число. Биті рядки відкидаються зі звітом, а не валять програму.
-        static void ImportCsv(ref int count, ref int nextId)
+        // Читає всі рядки CSV. Для кожної біди — окреме повідомлення; null означає «не вдалося».
+        // Конкретні типи стоять перед загальним IOException, бо FileNotFoundException і
+        // DirectoryNotFoundException — його нащадки; інакше вони б ніколи не спрацювали.
+        static string[] ReadCsvLines(string path)
         {
-            string path = PathTo(CsvFile);
-            string[] lines;
-
             try
             {
-                lines = File.ReadAllLines(path, Encoding.UTF8);
+                return File.ReadAllLines(path, Encoding.UTF8);
             }
             catch (FileNotFoundException)
             {
-                Console.WriteLine($"Файл {CsvFile} не знайдено. Спершу виконайте експорт.");
-                return;
+                Console.WriteLine($"Файл {Path.GetFileName(path)} не знайдено. Спершу виконайте експорт або покладіть файл у папку програми.");
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine($"Папку {Path.GetDirectoryName(path)} не знайдено.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Немає прав на читання цього файлу.");
             }
             catch (IOException e)
             {
-                Console.WriteLine($"Не вдалося прочитати файл: {e.Message}");
+                Console.WriteLine($"Не вдалося прочитати файл — можливо, він відкритий в іншій програмі: {e.Message}");
+            }
+
+            return null;
+        }
+
+        // Записує рядки CSV. true — якщо вдалося
+        static bool WriteCsvLines(string path, string[] lines)
+        {
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine($"Папку {Path.GetDirectoryName(path)} не знайдено, файл не створено.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Немає прав на запис: папка або файл доступні лише для читання.");
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося записати файл: {e.Message}");
+                Console.WriteLine("Можливо, він відкритий в Excel або іншій програмі.");
+            }
+
+            return false;
+        }
+
+        // Імпорт із CSV з вибором поведінки: додати до наявних або замінити все сховище.
+        // Спершу файл розбирається у тимчасові масиви, і лише потім змінюється сховище, тому
+        // помилка не руйнує наявні дані.
+        static void ImportCsv(ref int count, ref int nextId)
+        {
+            int mode = ReadInt("Режим імпорту: 1 — додати до наявних, 2 — замінити все сховище", 1, 2);
+            bool replace = mode == 2;
+
+            if (replace && !Confirm($"Усі наявні записи ({count}) буде замінено. Продовжити?"))
+            {
+                Console.WriteLine("Скасовано.");
                 return;
+            }
+
+            string[] lines = ReadCsvLines(PathTo(CsvFile));
+            if (lines == null)
+            {
+                return;   // причину вже сказано
             }
 
             int read = 0;
             int accepted = 0;
             int rejected = 0;
-            int stored = 0;
-            int[] rejectLine = new int[lines.Length];      // номер рядка у файлі
-            string[] rejectWhy = new string[lines.Length]; // причина
+            int[] rejectLine = new int[lines.Length];
+            string[] rejectWhy = new string[lines.Length];
+
+            // Тимчасові масиви під прийняті рядки (їх не більше, ніж рядків у файлі)
+            int[] tIds = new int[lines.Length];
+            string[] tBrands = new string[lines.Length];
+            string[] tPlates = new string[lines.Length];
+            int[] tWork = new int[lines.Length];
+            DateTime[] tDates = new DateTime[lines.Length];
+            double[] tLabor = new double[lines.Length];
+            double[] tParts = new double[lines.Length];
+            string[] tStatuses = new string[lines.Length];
+
             bool firstSeen = false;
 
             for (int i = 0; i < lines.Length; i++)
@@ -1071,6 +1127,13 @@ namespace AutoService
                 string status;
 
                 string why = ValidateCsvRow(fields, out id, out brand, out plate, out workId, out date, out laborCost, out partsCost, out status);
+
+                // При заміні номери беруться з файлу, тому дублі всередині файлу неприпустимі
+                if (why == null && replace && FindIndexById(tIds, accepted, id) != -1)
+                {
+                    why = $"номер {id} уже зустрічався у файлі";
+                }
+
                 if (why != null)
                 {
                     rejectLine[rejected] = i + 1;
@@ -1079,33 +1142,63 @@ namespace AutoService
                     continue;
                 }
 
+                tIds[accepted] = id;
+                tBrands[accepted] = brand;
+                tPlates[accepted] = plate;
+                tWork[accepted] = workId;
+                tDates[accepted] = date;
+                tLabor[accepted] = laborCost;
+                tParts[accepted] = partsCost;
+                tStatuses[accepted] = status;
                 accepted++;
-
-                if (count == Capacity)
-                {
-                    continue;   // сховище заповнене — запис лишається поза межами
-                }
-
-                ids[count] = nextId;   // номер із файлу ігноруємо: нові записи отримують власні, щоб не було дублів
-                brands[count] = brand;
-                plates[count] = plate;
-                workIds[count] = workId;
-                dates[count] = date;
-                labor[count] = laborCost;
-                parts[count] = partsCost;
-                statuses[count] = status;
-                count++;
-                nextId++;
-                stored++;
             }
 
             PrintImportReport(read, accepted, rejected, rejectLine, rejectWhy);
-            Console.WriteLine($"Додано до сховища: {stored}");
 
-            if (stored > 0)
+            if (replace && accepted == 0)
             {
-                unsaved = true;
+                Console.WriteLine("Жодного коректного запису: наявні дані не змінено.");
+                return;
             }
+
+            // Тепер змінюємо сховище
+            if (replace)
+            {
+                count = 0;
+            }
+
+            int room = Capacity - count;                       // скільки ще влазить
+            int take = accepted < room ? accepted : room;      // беремо стільки, скільки влазить
+            int maxId = 0;
+
+            for (int k = 0; k < take; k++)
+            {
+                ids[count] = replace ? tIds[k] : nextId + k;   // додавання — нові номери, заміна — номери з файлу
+                brands[count] = tBrands[k];
+                plates[count] = tPlates[k];
+                workIds[count] = tWork[k];
+                dates[count] = tDates[k];
+                labor[count] = tLabor[k];
+                parts[count] = tParts[k];
+                statuses[count] = tStatuses[k];
+
+                if (ids[count] > maxId)
+                {
+                    maxId = ids[count];
+                }
+                count++;
+            }
+
+            nextId = replace ? maxId + 1 : nextId + take;
+
+            Console.WriteLine($"Додано до сховища: {take}");
+
+            if (accepted > take)
+            {
+                Console.WriteLine($"Не поміщається у сховищі (ліміт {Capacity}): {accepted - take} — ці записи пропущено.");
+            }
+
+            unsaved = true;
         }
 
         // Пункт меню 9: підменю CSV. Лише для адміністратора (перевірка в самому методі)
